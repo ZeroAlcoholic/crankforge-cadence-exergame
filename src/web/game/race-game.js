@@ -21,6 +21,8 @@ import { EffortSpeed, targetWorldSpeed, CRUISE_WORLD_SPEED } from './effort-mode
 import { rehitTriggerDistances, computeRideGrade } from './ride-rules.js';
 import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
+import { RideSession } from './ride-session.js';
+import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
@@ -44,6 +46,10 @@ export class GrandTourGame {
     this.audio = new AudioEngine();
     this.renderer = new RoadWorldRenderer(ui.viewport);
     this.haptics = new HapticFeedback();
+    this.session = new RideSession();
+    this._navGen = 0;
+    this.quality = new AdaptiveQuality();
+    this.userBloom = true;
     this.adapter = new SensorAdapter({
       onPacket: (pkt) => this._onSensorPacket(pkt),
       onStatus: (st) => this.ui.onSensorStatus(st),
@@ -192,27 +198,50 @@ export class GrandTourGame {
     this.stageId = cfg.id;
     this.ui.showToast(`🔄 正在切換至【${cfg.name}】真實 HDRI 與 3D 場景...`);
 
-    this.course = buildStageCourse(cfg);
-    this._generateStageEntities();
-    await this.renderer.loadStage(this.course);
-    this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
-    this.totalDistanceM = 0;
-    this._switchingStage = false;
+    try {
+      this.course = buildStageCourse(cfg);
+      this._generateStageEntities();
+      await this.renderer.loadStage(this.course);
+      this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
+      this.totalDistanceM = 0;
+    } finally {
+      this._switchingStage = false;
+    }
     this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
     this.ui.showToast(`✅ 已切換至【${cfg.name}】！`);
   }
 
   async advanceToNextStageAndPlay() {
+    if (this._switchingStage) return; // a switch is already under way
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
     const nextStage = STAGES[(curIdx + 1) % STAGES.length];
-    await this.selectStage(nextStage.id);
+    this.session.cancelAutoContinue();
+    // Any navigation during the load (restart, home) bumps the token; the stale load must then
+    // not start a race on top of what the rider chose.
+    const nav = ++this._navGen;
+    this.ui.onStageSwitching?.(true);
+    try {
+      await this.selectStage(nextStage.id);
+    } catch (err) {
+      console.error('[Game] next-stage load failed:', err);
+      this.ui.showToast(`⚠️ 載入【${nextStage.name}】失敗（${err?.message || err}）。請按「重騎本關」或回關卡選單`);
+      return;
+    } finally {
+      this.ui.onStageSwitching?.(false);
+    }
+    if (nav !== this._navGen || this.phase !== 'finished') return;
     this._startRace();
   }
 
   toggleBloom() {
-    const next = !this.renderer.bloomEnabled;
-    this.renderer.setBloomEnabled(next);
-    return next;
+    this.userBloom = !this.userBloom;
+    this._applyQuality();
+    return this.userBloom;
+  }
+
+  /** Render quality = the adaptive tier, with bloom only if the rider also wants it. */
+  _applyQuality() {
+    this.renderer.applyQualityTier(this.quality.tier, this.userBloom);
   }
 
   async connectBleAndReady({ acceptAll = false } = {}) {
@@ -243,6 +272,9 @@ export class GrandTourGame {
 
   _startRace() {
     this.pipeline.reset();
+    this.quality.resetRun();
+    // Every stage of one session plays against the same baseline (see ride-session.js).
+    this.profile = { ...this.profile, rpmBase: this.session.lockRpmBase(this.profile.rpmBase || 74) };
     this.mapper = new GameplayMapper({ rpmBase: this.profile.rpmBase || 74 });
 
     const stg = this.currentStage;
@@ -319,12 +351,21 @@ export class GrandTourGame {
     this.audio.start();
     this.ui.onPhaseChange('playing');
     this.ui.showToast(`🏁 【${stg.name}】發車！（共 ${stg.laps} 圈）`);
+    const idx = STAGES.findIndex((s) => s.id === this.stageId);
+    this.renderer.prefetchStageAssets?.(STAGES[(idx + 1) % STAGES.length]);
   }
 
-  restartRace() { this._startRace(); }
+  restartRace() {
+    this._navGen++;
+    this.session.cancelAutoContinue();
+    this._startRace();
+  }
 
   returnToTitle() {
     this.phase = 'title';
+    this._navGen++;
+    this.session.reset();
+    if (this._storedRpmBase) this.profile = { ...this.profile, rpmBase: this._storedRpmBase };
     this.audio.stop();
     if (this.adapter.mode === 'keyboard' || this.adapter.mode === 'replay') {
       this.adapter.stop();
@@ -362,6 +403,7 @@ export class GrandTourGame {
         if (this.readyCrankCount >= 3) this._startRace();
       } else if (this.phase === 'paused') {
         this.phase = 'playing';
+        this.quality.resetRun();
         this.idleStopSec = 0;
         this.audio.start();
         this.ui.onPhaseChange('playing');
@@ -803,10 +845,14 @@ export class GrandTourGame {
       this.score += 3000;
     }
 
-    const avgCruiseRpm =
-      this._cruiseRpmSamples > 10 ? this._cruiseRpmSum / this._cruiseRpmSamples : this.profile.rpmBase || 74;
-    const nextRpmBase = Number(updateEwmaBaseline(this.profile.rpmBase || 74, avgCruiseRpm, 0.15).toFixed(1));
+    // The next session's baseline: one update from this session's locked baseline and all of
+    // its cruise data so far. Each stage overwrites it, so the last stage holds the full session.
+    this.session.addCruise(this._cruiseRpmSum, this._cruiseRpmSamples);
+    const sessionBase = this.session.lockRpmBase(this.profile.rpmBase || 74);
+    const avgCruiseRpm = this.session.cruiseMean(11) ?? sessionBase;
+    const nextRpmBase = Number(updateEwmaBaseline(sessionBase, avgCruiseRpm, 0.15).toFixed(1));
     const distanceKm = Number((this.totalDistanceM / 1000).toFixed(2));
+    this.session.recordStage(distanceKm);
     const finalScore = Math.round(this.score);
 
     const grade = computeRideGrade({
@@ -817,6 +863,7 @@ export class GrandTourGame {
       sprintsPlanned: this.currentStage.mechanics.rehitSprints || 0,
     });
 
+    const navAtFinish = this._navGen;
     const saved = await this.store.recordRide({
       stageId: this.stageId,
       rank: this.rank,
@@ -831,7 +878,15 @@ export class GrandTourGame {
       nextRpmBase,
     });
     this.lastRideId = saved.rideId;
-    this.profile = saved.profile;
+    // Keep playing this session on the locked baseline; the stored profile already holds the next one.
+    this._storedRpmBase = saved.profile.rpmBase;
+    if (navAtFinish !== this._navGen) {
+      // The rider left (home / restart) while the ride was being saved: keep the stored
+      // result, but do not restore this session's baseline or arm its auto-continue.
+      this.profile = { ...saved.profile };
+      return;
+    }
+    this.profile = { ...saved.profile, rpmBase: sessionBase };
     const unlock = getUnlockMilestone(this.profile.totalKm);
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
@@ -857,7 +912,13 @@ export class GrandTourGame {
       unlock,
       avgFps: Math.round(this.fps),
       minFps: Math.round(this.minFps),
+      session: {
+        activeSec: this.session.activeSec,
+        stagesDone: this.session.stagesDone,
+        distanceKm: this.session.distanceKm,
+      },
     });
+    this.session.armAutoContinue();
   }
 
   _loop(nowMs) {
@@ -871,6 +932,11 @@ export class GrandTourGame {
       this.fps = this._fpsFrames / this._fpsAccum;
       if (this.phase === 'playing' && this.elapsedSec > 2) {
         this.minFps = Math.min(this.minFps, this.fps);
+        const tier = this.quality.sample(this.fps);
+        if (tier) {
+          this._applyQuality();
+          this.ui.onQualityChange?.(tier);
+        }
       }
       this._fpsFrames = 0;
       this._fpsAccum = 0;
@@ -893,7 +959,12 @@ export class GrandTourGame {
     if (this.phase === 'title') {
       this.totalDistanceM += 20 * dt;
       this.worldSpeedMs = 20;
+    } else if (this.phase === 'finished') {
+      const ac = this.session.tickSummary({ rpm: snap.rpmCtrl, dt });
+      if (ac.armed) this.ui.onAutoContinue?.(ac);
+      if (ac.fire) this.advanceToNextStageAndPlay();
     } else if (this.phase === 'playing') {
+      this.session.tickRiding(dt);
       const res = this._stepRace(dt, snap);
       if (res) {
         nearestAheadM = res.nearestAheadM;
@@ -974,6 +1045,7 @@ export class GrandTourGame {
       parkourInMud: this.parkourOut.inMud,
       parkourOnHighTrack: this.parkourOut.onHighTrack,
       fps: this.fps,
+      sessionSec: this.session.activeSec,
     });
   }
 }

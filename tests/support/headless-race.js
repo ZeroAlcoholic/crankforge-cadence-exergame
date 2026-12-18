@@ -8,7 +8,7 @@ import { Da1605Emulator } from './da1605-emulator.js';
 
 const DT = 1 / 60;
 
-function makeHeadlessGame(stage, rpmBase) {
+export function makeHeadlessGame(stage, rpmBase) {
   const toasts = [];
   const ui = new Proxy({}, { get: (t, k) => (k === 'showToast' ? (m) => toasts.push(m) : () => {}) });
   const game = new GrandTourGame(ui); // browser collaborators resolve to the inert stub

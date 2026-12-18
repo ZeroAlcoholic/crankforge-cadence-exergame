@@ -211,9 +211,35 @@
       border-radius: 14px;
       padding: 6px 12px;
     }
-    .speed-row { display: flex; align-items: baseline; gap: 5px; }
-    .speed-val { font-size: clamp(28px, 5vw, 42px); font-weight: 900; line-height: 1; }
-    .speed-unit { font-size: 11px; font-weight: 700; color: var(--muted); }
+    /* Cadence is the rider's only control, so it is the largest number on screen and its
+       colour says what to do: blue = pedal faster, green = in the zone, orange = ease off.
+       Sizes follow the short screen side so a tablet on the bars is as readable as a phone. */
+    .rpm-row { display: flex; align-items: baseline; gap: 6px; }
+    .rpm-val { font-size: clamp(34px, 9vmin, 68px); font-weight: 900; line-height: 1; color: #93c5fd; transition: color 0.2s; }
+    .rpm-unit { font-size: clamp(11px, 2.2vmin, 16px); font-weight: 800; color: var(--muted); }
+    .zone-hint { font-size: clamp(12px, 2.8vmin, 20px); font-weight: 900; margin-left: 4px; }
+    .bottom-left.z-low .rpm-val, .bottom-left.z-low .zone-hint { color: #60a5fa; }
+    .bottom-left.z-in .rpm-val, .bottom-left.z-in .zone-hint { color: #34d399; }
+    .bottom-left.z-high .rpm-val, .bottom-left.z-high .zone-hint { color: #fb923c; }
+    .speed-mini { font-size: clamp(11px, 2.2vmin, 15px); font-weight: 800; color: #e2e8f0; }
+    .speed-mini b { font-size: clamp(14px, 3vmin, 20px); }
+    .session-pill {
+      display: none; padding: 4px 10px; border-radius: 10px; margin-left: 4px;
+      background: rgba(10, 16, 28, 0.55); border: 1px solid var(--border);
+      font-size: clamp(12px, 2.6vmin, 17px); font-weight: 900; font-variant-numeric: tabular-nums;
+    }
+    .riding .session-pill { display: inline-block; }
+    .auto-next {
+      display: none; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px;
+      position: sticky; top: 0; z-index: 2; /* stays in view while the summary scrolls */
+      background: #0f3b33; border: 1px solid rgba(52, 211, 153, 0.6);
+      font-size: clamp(13px, 2.8vmin, 18px); font-weight: 900; color: #a7f3d0;
+    }
+    .auto-next.show { display: block; }
+    .auto-next.resting { background: #1e293b; border-color: rgba(148, 163, 184, 0.5); color: #e2e8f0; }
+    .auto-next-bar { height: 5px; margin-top: 6px; border-radius: 999px; background: rgba(0,0,0,0.35); overflow: hidden; }
+    .auto-next-fill { height: 100%; width: 0%; background: #34d399; }
+    .session-line { font-size: 12px; color: var(--muted); margin-top: 2px; }
     .cadence-zone-row {
       margin-top: 4px;
       display: flex;
@@ -303,7 +329,7 @@
       padding: 5px 14px;
       border-radius: 12px;
       font-weight: 800;
-      font-size: 13px;
+      font-size: clamp(13px, 2.9vmin, 20px);
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s, transform 0.2s;
@@ -317,16 +343,19 @@
       position: fixed;
       inset: 0;
       display: none;
-      align-items: center;
+      /* Not align-items:center: a flex-centred card taller than a phone screen is clipped at
+         the top and cannot be scrolled to. margin:auto on the card centres it only when it fits. */
+      align-items: flex-start;
       justify-content: center;
       background: radial-gradient(circle at center, rgba(10, 16, 28, 0.28), rgba(8, 12, 22, 0.8));
       backdrop-filter: blur(4px);
       z-index: 20;
-      padding: 16px;
+      padding: 56px 16px 16px; /* top clears the toolbar buttons */
       overflow-y: auto;
     }
     .overlay.visible { display: flex; }
     .card {
+      margin: auto;
       width: min(740px, 100%);
       background: rgba(12, 18, 32, 0.9);
       border: 1px solid rgba(255, 255, 255, 0.22);
@@ -439,6 +468,7 @@
   <div class="toolbar">
     <button class="icon-btn" id="btnBackTitle" style="display:none" aria-label="回關卡選單">🏠</button>
     <button class="icon-btn" id="btnMute" aria-label="音效">🔊</button>
+    <span class="session-pill" id="hudSession" aria-label="本次訓練時間">⏱ 0:00</span>
     <button class="icon-btn hide-in-ride" id="btnBloom">✨ 光影高畫質</button>
     <a class="icon-btn hide-in-ride" href="./da1605-ble-recorder.html" target="_blank">📡 BLE 驗證</a>
   </div>
@@ -468,13 +498,14 @@
     </div>
 
     <div class="bottom-left">
-      <div class="speed-row">
-        <span class="speed-val" id="hudKmh">0</span>
-        <span class="speed-unit">km/h</span>
+      <div class="rpm-row">
+        <span class="rpm-val" id="hudRpm">0</span>
+        <span class="rpm-unit">RPM</span>
+        <span class="zone-hint" id="hudZoneHint"></span>
       </div>
       <div class="cadence-zone-row" id="hudZoneRow">
-        <span id="hudRpm">0 RPM</span>
         <span id="hudTargetBand">目標 65–83</span>
+        <span class="speed-mini"><b id="hudKmh">0</b> km/h</span>
       </div>
       <div class="nitro-bar"><div class="nitro-fill" id="hudNitroFill"></div></div>
     </div>
@@ -562,12 +593,17 @@
   <!-- Commercial Summary Card -->
   <div class="overlay" id="ovSummary">
     <div class="card">
+      <div class="auto-next" id="autoNext">
+        <div id="autoNextText">🚴 繼續踩踏，自動進入下一關</div>
+        <div class="auto-next-bar"><div class="auto-next-fill" id="autoNextFill"></div></div>
+      </div>
       <div class="grade-hero">
         <div class="grade-badge" id="sumGrade">A</div>
         <div style="text-align:left">
           <div style="font-size:20px;font-weight:900" id="sumHeadline">🏁 完賽！第 1 名</div>
           <div style="font-size:12px;color:var(--muted)" id="sumSubline">Stage 1</div>
           <span class="pb-pill" id="sumPb">🎉 刷新個人最高分 PB！</span>
+          <div class="session-line" id="sumSession"></div>
         </div>
       </div>
 
@@ -608,6 +644,13 @@
 
   <script type="module">
     import { GrandTourGame } from './game/race-game.js';
+    import { AUTO_CONTINUE_SEC } from './game/ride-session.js';
+
+    function formatClock(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      const m = Math.floor(s / 60);
+      return `${m}:${String(s % 60).padStart(2, '0')}`;
+    }
 
     const $ = (id) => document.getElementById(id);
     async function requestWakeLock() {
@@ -727,9 +770,18 @@
         $('hudDraftFill').style.width = `${Math.round(h.draftCharge * 100)}%`;
 
         $('hudKmh').textContent = Math.round(h.kmh);
-        $('hudRpm').textContent = `${Math.round(h.rpmHud)} RPM`;
+        const rpmNow = Math.round(h.rpmHud);
+        $('hudRpm').textContent = rpmNow;
         $('hudTargetBand').textContent = `目標 ${h.targetRpmLo}–${h.targetRpmHi}`;
         $('hudZoneRow').classList.toggle('in-zone', h.inTargetBand);
+        const zone = h.inTargetBand ? 'z-in' : rpmNow < h.targetRpmLo ? 'z-low' : 'z-high';
+        const bl = $('hudRpm').closest('.bottom-left');
+        bl.classList.remove('z-low', 'z-in', 'z-high');
+        bl.classList.add(zone);
+        // During a sprint "above the band" is the goal, so never tell the rider to slow down then.
+        $('hudZoneHint').textContent =
+          zone === 'z-in' ? '✓' : zone === 'z-low' ? '▲ 加快' : h.rehitActive ? '🔥' : '▼ 放鬆';
+        $('hudSession').textContent = `⏱ ${formatClock(h.sessionSec)}`;
         $('hudNitroFill').style.width = `${Math.round(h.nitroRatio * 100)}%`;
         $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
 
@@ -799,7 +851,7 @@
       onRaceFinished(sum) {
         $('sumGrade').textContent = sum.grade;
         $('sumHeadline').textContent = `🏁 完賽！第 ${sum.rank} / ${sum.totalRacers} 名`;
-        $('sumSubline').textContent = `${sum.stageName} · 新基準 ${sum.nextRpmBase} RPM`;
+        $('sumSubline').textContent = `${sum.stageName} · 下次訓練基準 ${sum.nextRpmBase} RPM`;
         $('sumPb').classList.toggle('show', sum.isNewPb);
         $('sumScore').textContent = sum.score.toLocaleString();
         $('sumSpeed').textContent = `${sum.maxSpeedKmh.toFixed(0)} / ${sum.overtakes}`;
@@ -812,10 +864,36 @@
         $('sumUnlockFill').style.width = `${sum.unlock.pct}%`;
         drawSparkline($('sparkCanvas'), sum.sparkline);
 
+        const ss = sum.session;
+        $('sumSession').textContent =
+          `本次訓練：${ss.stagesDone} 關 · 騎乘 ${formatClock(ss.activeSec)} · ${ss.distanceKm.toFixed(1)} km`;
+        $('autoNext').classList.remove('show');
+
         document.querySelectorAll('.cr10-btn').forEach((b) => b.classList.remove('selected'));
         $('btnAgainYes').style.borderColor = '';
         $('btnAgainNo').style.borderColor = '';
         this.onPhaseChange('finished');
+      },
+      onAutoContinue(ac) {
+        const box = $('autoNext');
+        box.classList.add('show');
+        box.classList.toggle('resting', !ac.pedaling);
+        $('autoNextText').textContent = ac.pedaling
+          ? `🚴 繼續踩踏 ${Math.ceil(ac.remainingSec)} 秒，自動進入下一關`
+          : '⏸ 休息中：再開始踩踏就自動進入下一關';
+        $('autoNextFill').style.width = `${Math.round((1 - ac.remainingSec / AUTO_CONTINUE_SEC) * 100)}%`;
+      },
+      onStageSwitching(on) {
+        // While the next stage loads, the summary buttons would race the load; disable them.
+        for (const id of ['btnNextStage', 'btnRestart', 'btnSummaryHome']) $(id).disabled = on;
+        if (on) {
+          $('autoNext').classList.add('show');
+          $('autoNextText').textContent = '⏳ 下一關載入中，請繼續踩踏…';
+          $('autoNextFill').style.width = '100%';
+        }
+      },
+      onQualityChange(tier) {
+        showToast(`⚙️ 已自動調整畫質（${tier.name}），維持畫面流暢`);
       },
       showToast,
     };

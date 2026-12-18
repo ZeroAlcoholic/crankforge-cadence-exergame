@@ -104,3 +104,45 @@ test('grading rewards a clean ride and is not bought with fail-loop points', () 
   assert.equal(computeRideGrade({ rank: 1, hazardClears: 6, hazardFails: 0, sprintsAchieved: 1, sprintsPlanned: 2 }), 'A');
   assert.equal(computeRideGrade({ rank: 6, hazardClears: 2, hazardFails: 9, sprintsAchieved: 0, sprintsPlanned: 1 }), 'C');
 });
+
+test('Chained stages in one session play on the same baseline; a new session picks up the update', async () => {
+  const { makeHeadlessGame } = await import('./support/headless-race.js');
+  const { game } = makeHeadlessGame(STAGES[0], 74);
+  assert.equal(game.profile.rpmBase, 74);
+  // What _finishRace leaves behind: the stored profile already carries the next baseline.
+  game._storedRpmBase = 81;
+  game.profile = { ...game.profile, rpmBase: 81 };
+  game._startRace();
+  assert.equal(game.profile.rpmBase, 74, 'second stage of the session keeps the locked baseline');
+  game.returnToTitle();
+  game._startRace();
+  assert.equal(game.profile.rpmBase, 81, 'next session uses the updated baseline');
+});
+
+test('Leaving during the next-stage load never starts a race; a failed load frees the switch', async () => {
+  const { makeHeadlessGame } = await import('./support/headless-race.js');
+  const { game } = makeHeadlessGame(STAGES[0], 74);
+  let release;
+  game.renderer = { loadStage: () => new Promise((r) => { release = r; }), syncTrackEntities() {}, prefetchStageAssets() {} };
+  game.phase = 'finished';
+  let started = 0;
+  const realStart = game._startRace.bind(game);
+  game._startRace = () => { started++; };
+  const p = game.advanceToNextStageAndPlay();
+  await game.advanceToNextStageAndPlay(); // double trigger while loading is ignored
+  game.returnToTitle();
+  release();
+  await p;
+  assert.equal(started, 0, 'home during load wins');
+  assert.equal(game.phase, 'title');
+
+  // Load failure: no unhandled rejection, switch flag released, next attempt works.
+  game.phase = 'finished';
+  game.renderer.loadStage = () => Promise.reject(new Error('net down'));
+  await game.advanceToNextStageAndPlay();
+  assert.equal(game._switchingStage, false);
+  game.renderer.loadStage = () => Promise.resolve();
+  await game.advanceToNextStageAndPlay();
+  assert.equal(started, 1);
+  game._startRace = realStart;
+});

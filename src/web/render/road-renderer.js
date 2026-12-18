@@ -115,6 +115,19 @@ export class RoadWorldRenderer {
     return tex;
   }
 
+  /**
+   * Download the next stage's sky into the HTTP cache during the current ride, so the
+   * auto-continue switch does not stall on a phone connection. Bytes only: decoding and the
+   * environment-map build happen at stage load, because doing GPU work mid-ride causes a hitch.
+   */
+  prefetchStageAssets(stageCfg) {
+    const file = stageCfg?.hdri;
+    if (!file || this.hdriCache.has(file)) return;
+    fetch(`./assets/env/${file}`, { priority: 'low' }).catch((err) => {
+      console.warn(`[Render] prefetch of ${file} failed; it will load at stage switch:`, err?.message || err);
+    });
+  }
+
   async _loadHdri(filename) {
     if (this.hdriCache.has(filename)) return this.hdriCache.get(filename);
     try {
@@ -1036,6 +1049,15 @@ export class RoadWorldRenderer {
 
   setBloomEnabled(enabled) {
     this.bloomEnabled = Boolean(enabled);
+  }
+
+  /** Apply a render-cost tier (see adaptive-quality.js). */
+  applyQualityTier(tier, userBloom) {
+    const pr = Math.min(window.devicePixelRatio || 1, tier.pixelRatioCap);
+    this.renderer.setPixelRatio(pr);
+    this.composer.setPixelRatio(pr);
+    this.resize();
+    this.bloomEnabled = Boolean(userBloom && tier.bloom);
   }
 
   spawnBurstAtPlayer(count = 18) {
