@@ -9,14 +9,15 @@ import { PICKUP_KINDS } from '../../src/web/game/ride-events.js';
 
 const DT = 1 / 60;
 
-export function makeHeadlessGame(stage, rpmBase) {
+export function makeHeadlessGame(stage, rpmBase, { warmup = false, totalRides = 0 } = {}) {
   const toasts = [];
   const ui = new Proxy({}, { get: (t, k) => (k === 'showToast' ? (m) => toasts.push(m) : () => {}) });
   const game = new GrandTourGame(ui); // browser collaborators resolve to the inert stub
-  game.profile = { rpmBase, totalRides: 0, totalKm: 0, bestScore: 0, stageRecords: {} };
+  game.profile = { rpmBase, totalRides, totalKm: 0, bestScore: 0, stageRecords: {} };
   game.course = buildStageCourse(stage);
   game._generateStageEntities();
-  game._startRace();
+  if (warmup) game._beginWarmupOrRace();
+  else game._startRace();
   return { game, toasts };
 }
 
@@ -25,8 +26,9 @@ export function makeHeadlessGame(stage, rpmBase) {
  * @param {(t:number, ctx:object)=>number} rider  true cadence the human pedals at time t
  * @param {{ rpmBase?: number, seed?: number, maxSec?: number, sensor?: object }} [opts]
  */
-export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, sensor = {} } = {}) {
-  const { game, toasts } = makeHeadlessGame(stage, rpmBase);
+export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, sensor = {}, warmup = false, totalRides = 0 } = {}) {
+  const { game, toasts } = makeHeadlessGame(stage, rpmBase, { warmup, totalRides });
+  let raceStartT = warmup ? null : 0;
   const em = new Da1605Emulator({ seed, ...sensor });
   const failsByHazard = {};
   const speedTrace = []; // [t, worldSpeed] at 4 Hz
@@ -44,7 +46,11 @@ export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, 
     const rpm = Math.max(0, rider(t, { seg, rehit: game.rehitActive, tel: game.parkourTelegraph, base: rpmBase, game, pickup, chase }));
     for (const pkt of em.step(ms, DT, rpm)) game._onSensorPacket(pkt);
     const snap = game.pipeline.tick(ms);
-    if (game.phase === 'playing') game._stepRace(DT, snap);
+    if (game.phase === 'warmup') game._stepWarmup(DT, snap);
+    else if (game.phase === 'playing') {
+      if (raceStartT === null) raceStartT = t;
+      game._stepRace(DT, snap);
+    }
 
     if (game.parkourFails > prevFails) {
       const id = game.parkour.failedHazard?.id ?? '?';
@@ -63,7 +69,9 @@ export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, 
   return {
     stage: stage.id,
     finished: game.phase === 'finished',
-    timeSec: t,
+    timeSec: t - (raceStartT ?? t),
+    warmupSec: raceStartT ?? null,
+    sessionBase: game.profile.rpmBase,
     rank: game.rank,
     score: Math.round(game.score),
     hazardCount: (stage.parkourHazards || []).length,

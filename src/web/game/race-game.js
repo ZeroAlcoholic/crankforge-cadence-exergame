@@ -23,6 +23,7 @@ import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand } from './ride-events-feedback.js';
+import { WarmupCalibration } from './warmup-calibration.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
@@ -259,7 +260,75 @@ export class GrandTourGame {
       await this.audio.init();
     } catch {}
     this.adapter.startKeyboardDemo(this.profile.rpmBase || 76);
+    this._beginWarmupOrRace();
+  }
+
+  /** First race of a session starts with the calibrating warm-up; later ones go straight in. */
+  _beginWarmupOrRace() {
+    if (this.session.rpmBase !== null) {
+      this._startRace();
+      return;
+    }
+    this._storedRpmBase = this.profile.rpmBase || 74;
+    this.warmup = new WarmupCalibration();
+    this.phase = 'warmup';
+    this.pipeline.reset();
+    this.totalDistanceM = 0;
+    this.renderer.snapCamera?.();
+    this.effort = new EffortSpeed();
+    this.effort.reset(0);
+    this.worldSpeedMs = 0;
+    // Effects left from an abandoned race would otherwise render through the whole warm-up.
+    this.nitroTimer = 0;
+    this.boostTimer = 0;
+    this.feverTier = 1;
+    this.drafting = false;
+    this.laneOffset = 0;
+    this.parkourTelegraph = null;
+    this.parkourOut = { ...this.parkourOut, yOffset: 0, airborne: false, state: 'running', activeCollapse: null };
+    this.audio.start();
+    this.ui.onPhaseChange('warmup');
+  }
+
+  _stepWarmup(dt, snap) {
+    const rpm = snap.rpmCtrl || 0;
+    const w = this.warmup.step({ rpm, dt });
+    if (w.pedaling) this.session.tickRiding(dt);
+    const frame = this.course.sampleAtDistance(this.totalDistanceM % this.course.totalLength);
+    const phys = this.effort.step({ rpm, rpmBase: this._storedRpmBase, grade: frame.grade, drafting: false, feverTier: 1, dt });
+    this.worldSpeedMs = phys.worldSpeedMs;
+    this.totalDistanceM += this.worldSpeedMs * dt;
+    this.ui.onWarmup?.({
+      ...w,
+      rpm: snap.rpmHud || 0,
+      sessionSec: this.session.activeSec,
+      mode: this.adapter.mode,
+      bleConnected: this.adapter.bleConnected,
+      bleReconnecting: this.adapter.reconnecting,
+    });
+    if (w.done) this._finishWarmup(false);
+  }
+
+  skipWarmup() {
+    if (this.phase === 'warmup') this._finishWarmup(true);
+  }
+
+  _finishWarmup(skipped) {
+    const stored = this._storedRpmBase;
+    const r = skipped
+      ? { base: stored, measured: null, reason: 'skipped' }
+      : this.warmup.result({ storedBase: stored, totalRides: this.profile.totalRides || 0 });
+    this.profile = { ...this.profile, rpmBase: r.base };
+    this.warmup = null;
     this._startRace();
+    const msg = {
+      calibrated: `✅ 暖身完成！本次基準 ${Math.round(r.base)} RPM`,
+      limited: `✅ 暖身完成！本次基準 ${Math.round(r.base)} RPM（量到 ${Math.round(r.measured ?? 0)}，單次調整有上限）`,
+      insufficient: `⚠️ 暖身踩踏時間不足，沿用基準 ${Math.round(r.base)} RPM`,
+      skipped: `⏭️ 跳過暖身，沿用基準 ${Math.round(r.base)} RPM`,
+    }[r.reason];
+    if (!msg) throw new Error(`_finishWarmup: unknown calibration result "${r.reason}"`);
+    this.ui.showToast(msg);
   }
 
   async startReplayAndPlay(jsonlText) {
@@ -280,6 +349,7 @@ export class GrandTourGame {
     const stg = this.currentStage;
     this.phase = 'playing';
     this.totalDistanceM = 0;
+    this.renderer.snapCamera?.();
     this.lap = 1;
     this.effort = new EffortSpeed();
     this.effort.reset(CRUISE_WORLD_SPEED * 0.6);
@@ -402,7 +472,7 @@ export class GrandTourGame {
       if (this.phase === 'ready') {
         this.readyCrankCount += res.deltaRev;
         this.ui.onReadyCranks(this.readyCrankCount);
-        if (this.readyCrankCount >= 3) this._startRace();
+        if (this.readyCrankCount >= 3) this._beginWarmupOrRace();
       } else if (this.phase === 'paused') {
         this.phase = 'playing';
         this.quality.resetRun();
@@ -857,7 +927,11 @@ export class GrandTourGame {
     this.session.addCruise(this._cruiseRpmSum, this._cruiseRpmSamples);
     const sessionBase = this.session.lockRpmBase(this.profile.rpmBase || 74);
     const avgCruiseRpm = this.session.cruiseMean(11) ?? sessionBase;
-    const nextRpmBase = Number(updateEwmaBaseline(sessionBase, avgCruiseRpm, 0.15).toFixed(1));
+    // Keyboard and replay rides are not the rider's legs: they must not move the stored baseline.
+    const simulated = this.adapter.mode === 'keyboard' || this.adapter.mode === 'replay';
+    const nextRpmBase = simulated
+      ? (this._storedRpmBase ?? sessionBase)
+      : Number(updateEwmaBaseline(sessionBase, avgCruiseRpm, 0.15).toFixed(1));
     const distanceKm = Number((this.totalDistanceM / 1000).toFixed(2));
     this.session.recordStage(distanceKm);
     const finalScore = Math.round(this.score);
@@ -975,6 +1049,8 @@ export class GrandTourGame {
       const ac = this.session.tickSummary({ rpm: snap.rpmCtrl, dt });
       if (ac.armed) this.ui.onAutoContinue?.(ac);
       if (ac.fire) this.advanceToNextStageAndPlay();
+    } else if (this.phase === 'warmup') {
+      this._stepWarmup(dt, snap);
     } else if (this.phase === 'playing') {
       this.session.tickRiding(dt);
       const res = this._stepRace(dt, snap);
@@ -1008,7 +1084,7 @@ export class GrandTourGame {
       nitroActive: this.nitroTimer > 0,
       boostTimer: this.boostTimer,
       feverTier: this.feverTier,
-      rivals: this.rivals,
+      rivals: this.phase === 'warmup' ? [] : this.rivals,
     });
 
     const base = this.profile.rpmBase || 74;

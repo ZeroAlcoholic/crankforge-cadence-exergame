@@ -1139,6 +1139,11 @@ export class RoadWorldRenderer {
     return f;
   }
 
+  /** The car is about to jump (title roll -> start line): place the camera, do not sweep. */
+  snapCamera() {
+    this._camInitialized = false;
+  }
+
   /** Body colour of the player's car; kept for a car that is built later. */
   setCarPaint(hex) {
     this._carPaintColor = hex;
@@ -1203,6 +1208,7 @@ export class RoadWorldRenderer {
     let bestDraftGap = Infinity;
     for (let i = 0; i < this.rivalMeshes.length; i++) {
       const r = state.rivals[i];
+      this.rivalMeshes[i].visible = Boolean(r);
       if (!r) continue;
       this._placeOnRoad(this.rivalMeshes[i], r.distanceM, r.laneOffset);
       const gap = r.distanceM - state.distanceM;

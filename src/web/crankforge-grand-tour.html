@@ -148,6 +148,26 @@
     }
     .combo-pill { margin-left: 4px; font-size: 0.6em; color: #fde047; font-weight: 900; display: inline-block; transition: transform 0.2s; }
     .combo-pill.flash { transform: scale(1.6); text-shadow: 0 0 10px #facc15; }
+    /* Warm-up: one compact panel at the top so the road and car stay in view. */
+    #warmPanel {
+      position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 12;
+      /* Centred and clear of the left toolbar on both sides. */
+      width: min(440px, calc(100vw - 2 * var(--warm-toolbar-clear))); display: none; text-align: center;
+      background: rgba(10, 16, 28, 0.72); border: 1.5px solid #f59e0b; border-radius: 14px;
+      padding: 4px 12px 6px; box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
+    }
+    #warmPanel.show { display: block; }
+    :root { --warm-toolbar-clear: 176px; }
+    @media (max-width: 600px) {
+      #warmPanel { top: 52px; width: 94vw; }
+    }
+    .warm-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 900; font-size: clamp(12px, 2.2vmin, 16px); }
+    .warm-rpm { font-size: clamp(26px, 7vmin, 52px); font-weight: 900; line-height: 1; color: #fbbf24; }
+    .warm-rpm small { font-size: 0.35em; color: var(--muted); margin-left: 4px; }
+    .warm-tip { font-size: clamp(11px, 2vmin, 14px); color: #e2e8f0; margin: 2px 0 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .warm-track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .warm-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #34d399); transition: width 0.2s; }
+    #btnSkipWarm, #btnWarmReconnect { padding: 2px 8px; font-size: 11px; pointer-events: auto; white-space: nowrap; }
     .haul-line { margin-top: 4px; font-size: 12px; color: #fde68a; font-weight: 800; }
     #rewindFx {
       position: fixed;
@@ -479,6 +499,15 @@
   <div id="speedLines"></div>
   <div id="failFlash"></div>
   <div id="chaseFx"></div>
+  <div id="warmPanel" aria-live="polite">
+    <div class="warm-head">
+      <span>🔥 暖身</span>
+      <span class="warm-rpm"><span id="warmRpm">0</span><small>RPM</small></span>
+      <span id="warmClock">1:30</span>
+    </div>
+    <div class="warm-tip"><span id="warmTip">用舒服、可以一直騎下去的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
+    <div class="warm-track"><div class="warm-fill" id="warmFill"></div></div>
+  </div>
   <div id="rewindFx"><div class="rewind-pill">⏪ REWINDING TO CHECKPOINT...</div></div>
 
   <div class="toolbar">
@@ -593,7 +622,7 @@
   <div class="overlay" id="ovReady">
     <div class="card">
       <h1>已連上 Bryton DA1605</h1>
-      <p class="sub">向前踩踏 <strong>3 圈</strong> 立即發車！（全程零觸控）</p>
+      <p class="sub">向前踩踏 <strong>3 圈</strong> 開始暖身，接著自動發車（全程零觸控）</p>
       <div class="crank-dots">
         <div class="dot" id="dot1"></div>
         <div class="dot" id="dot2"></div>
@@ -684,7 +713,7 @@
       } catch {}
     }
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && game.phase === 'playing') requestWakeLock();
+      if (document.visibilityState === 'visible' && (game.phase === 'playing' || game.phase === 'warmup')) requestWakeLock();
     });
 
     const DEBUG_HUD = new URLSearchParams(location.search).has('debug');
@@ -797,13 +826,27 @@
         $('ovLoading').classList.toggle('visible', phase === 'loading');
         $('ovTitle').classList.toggle('visible', phase === 'title');
         $('ovReady').classList.toggle('visible', phase === 'ready');
+        $('warmPanel').classList.toggle('show', phase === 'warmup');
         $('ovPaused').classList.toggle('visible', phase === 'paused');
         $('ovSummary').classList.toggle('visible', phase === 'finished');
         $('hud').classList.toggle('visible', phase === 'playing' || phase === 'paused');
-        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' ? 'inline-block' : 'none';
-        document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused');
-        $('demoBar').classList.toggle('show', phase === 'playing' && game.adapter.mode === 'keyboard');
-        if (phase === 'playing') requestWakeLock();
+        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' || phase === 'warmup' ? 'inline-block' : 'none';
+        document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused' || phase === 'warmup');
+        $('demoBar').classList.toggle('show', (phase === 'playing' || phase === 'warmup') && game.adapter.mode === 'keyboard');
+        if (phase === 'playing' || phase === 'warmup') requestWakeLock();
+      },
+      onWarmup(w) {
+        $('warmRpm').textContent = Math.round(w.rpm);
+        $('warmClock').textContent = formatClock(w.remainingSec);
+        $('hudSession').textContent = `⏱ ${formatClock(w.sessionSec)}`;
+        $('warmFill').style.width = `${Math.round(w.progress * 100)}%`;
+        const bleDown = w.mode === 'ble' && !w.bleConnected;
+        $('warmTip').textContent = bleDown
+          ? (w.bleReconnecting ? '📡 感測器斷線，自動重連中…' : '📡 藍牙中斷，請按「重連」')
+          : w.pedaling
+          ? '用舒服、可以一直騎下去的踏頻，不用衝'
+          : '⏸ 開始踩踏就會繼續暖身';
+        $('btnWarmReconnect').style.display = bleDown && !w.bleReconnecting ? 'inline-block' : 'none';
       },
       onReadyCranks(n) {
         $('dot1').classList.toggle('filled', n >= 1);
@@ -1024,15 +1067,18 @@
     $('btnRestart').addEventListener('click', () => game.restartRace());
     $('btnSummaryHome').addEventListener('click', () => game.returnToTitle());
     $('btnBackTitle').addEventListener('click', () => game.returnToTitle());
+    $('btnSkipWarm').addEventListener('click', () => game.skipWarmup());
 
-    $('btnReconnectBle').addEventListener('click', async () => {
+    async function reconnectBle() {
       try {
         await game.adapter.manualReconnectBle();
         showToast('✅ 手動重連成功！');
       } catch (err) {
         showToast(`重連失敗：${err.message}`);
       }
-    });
+    }
+    $('btnReconnectBle').addEventListener('click', reconnectBle);
+    $('btnWarmReconnect').addEventListener('click', reconnectBle);
 
     $('btnMute').addEventListener('click', () => {
       const muted = game.audio.toggleMute();
