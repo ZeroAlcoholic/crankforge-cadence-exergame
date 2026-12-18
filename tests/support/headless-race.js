@@ -1,0 +1,94 @@
+/**
+ * Headless ride through the REAL race loop (race-game.js) with an emulated DA1605.
+ * Requires the resolve hooks in register-headless.mjs (see package.json "test").
+ */
+import { GrandTourGame } from '../../src/web/game/race-game.js';
+import { STAGES, buildStageCourse } from '../../src/web/game/stages.js';
+import { Da1605Emulator } from './da1605-emulator.js';
+
+const DT = 1 / 60;
+
+function makeHeadlessGame(stage, rpmBase) {
+  const toasts = [];
+  const ui = new Proxy({}, { get: (t, k) => (k === 'showToast' ? (m) => toasts.push(m) : () => {}) });
+  const game = new GrandTourGame(ui); // browser collaborators resolve to the inert stub
+  game.profile = { rpmBase, totalRides: 0, totalKm: 0, bestScore: 0, stageRecords: {} };
+  game.course = buildStageCourse(stage);
+  game._generateStageEntities();
+  game._startRace();
+  return { game, toasts };
+}
+
+/**
+ * @param {object} stage   one of STAGES
+ * @param {(t:number, ctx:object)=>number} rider  true cadence the human pedals at time t
+ * @param {{ rpmBase?: number, seed?: number, maxSec?: number, sensor?: object }} [opts]
+ */
+export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, sensor = {} } = {}) {
+  const { game, toasts } = makeHeadlessGame(stage, rpmBase);
+  const em = new Da1605Emulator({ seed, ...sensor });
+  const failsByHazard = {};
+  const speedTrace = []; // [t, worldSpeed] at 4 Hz
+  let prevFails = 0;
+  let t = 0;
+  let maxFailStreakSec = 0;
+  let failingSince = null;
+  // Finished summary is produced asynchronously (store); capture the state synchronously.
+  while (t < maxSec && game.phase !== 'finished') {
+    const ms = t * 1000;
+    const lap = game.totalDistanceM % game.course.totalLength;
+    const seg = game.course.sampleAtDistance(lap).segment;
+    const rpm = Math.max(0, rider(t, { seg, rehit: game.rehitActive, tel: game.parkourTelegraph, base: rpmBase, game }));
+    for (const pkt of em.step(ms, DT, rpm)) game._onSensorPacket(pkt);
+    const snap = game.pipeline.tick(ms);
+    if (game.phase === 'playing') game._stepRace(DT, snap);
+
+    if (game.parkourFails > prevFails) {
+      const id = game.parkour.failedHazard?.id ?? '?';
+      failsByHazard[id] = (failsByHazard[id] || 0) + 1;
+      prevFails = game.parkourFails;
+    }
+    const failing = game.parkour.state !== 'running';
+    if (failing && failingSince === null) failingSince = t;
+    if (!failing && failingSince !== null) {
+      maxFailStreakSec = Math.max(maxFailStreakSec, t - failingSince);
+      failingSince = null;
+    }
+    if (Math.round(t * 60) % 15 === 0) speedTrace.push([t, game.worldSpeedMs]);
+    t += DT;
+  }
+  return {
+    stage: stage.id,
+    finished: game.phase === 'finished',
+    timeSec: t,
+    rank: game.rank,
+    score: Math.round(game.score),
+    hazardCount: (stage.parkourHazards || []).length,
+    clears: game.parkourClears,
+    fails: game.parkourFails,
+    failsByHazard,
+    sprintsDone: game.rehitCompleted,
+    sprintsPlanned: stage.mechanics.rehitSprints || 0,
+    sprintAvgRpm: game.rehitPeakAvgRpm,
+    gates: game.gatesCleared,
+    speedTrace,
+    toasts,
+  };
+}
+
+export { STAGES };
+
+/** Rider profiles: true cadence as a function of time and game context. */
+export const RIDERS = {
+  /** Holds their own baseline the whole ride and ignores cues. */
+  steadyBase: () => (t, c) => c.base,
+  /** Tired / casual: 15 % under baseline. */
+  easy85: () => (t, c) => c.base * 0.85,
+  /** Follows cues: segment band middle, +25 % when a hazard is telegraphed, sprints on REHIT. */
+  attentive: () => (t, c) => {
+    if (c.rehit) return c.base * 1.3;
+    let r = (c.base * (c.seg.targetBand[0] + c.seg.targetBand[1])) / 2;
+    if (c.tel && c.tel.distAheadM < 175 && !c.tel.isReady) r = Math.max(r, c.base * 1.2);
+    return r;
+  },
+};

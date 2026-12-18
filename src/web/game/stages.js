@@ -20,12 +20,12 @@ export const STAGES = [
     difficulty: '★★☆☆',
     laps: 1,
     parkourHazards: [
-      { id: 's1_b1', type: 'barrier', style: 'wood', name: '🪵 倒木路障', startM: 320, speedMult: 1.04 },
-      { id: 's1_m1', type: 'mud', style: 'mud', name: '🟤 溪谷深泥沼', startM: 680, endM: 785, speedMult: 1.06, severity: 2.8 },
-      { id: 's1_g1', type: 'gap', style: 'wood', name: '🌉 溪谷斷橋飛躍', startM: 1150, endM: 1182, rampLengthM: 18, rampHeightM: 2.4, speedMult: 1.10, highMult: 1.24, hasHighTrack: true, highTrackY: 4.5, highTrackEndM: 1360 },
-      { id: 's1_m2', type: 'mud', style: 'mud', name: '🟤 下層懲罰泥沼', startM: 1235, endM: 1320, speedMult: 1.08, severity: 3.3, lowerOnly: true },
-      { id: 's1_b2', type: 'barrier', style: 'wood', name: '🪵 雙重木柵防線', startM: 1680, speedMult: 1.12 },
-      { id: 's1_g2', type: 'gap', style: 'wood', name: '🌉 終點峽谷飛躍', startM: 2040, endM: 2074, rampLengthM: 18, rampHeightM: 2.6, speedMult: 1.14 },
+      { id: 's1_b1', type: 'barrier', style: 'wood', name: '🪵 倒木路障', startM: 320, speedMult: 0.9 },
+      { id: 's1_m1', type: 'mud', style: 'mud', name: '🟤 溪谷深泥沼', startM: 680, endM: 725, speedMult: 0.92, severity: 2.8 },
+      { id: 's1_g1', type: 'gap', style: 'wood', name: '🌉 溪谷斷橋飛躍', startM: 1150, endM: 1182, rampLengthM: 18, rampHeightM: 2.4, speedMult: 0.95, highMult: 1.1, hasHighTrack: true, highTrackY: 4.5, highTrackEndM: 1360 },
+      { id: 's1_m2', type: 'mud', style: 'mud', name: '🟤 下層懲罰泥沼', startM: 1235, endM: 1275, speedMult: 0.92, severity: 3.3, lowerOnly: true },
+      { id: 's1_b2', type: 'barrier', style: 'wood', name: '🪵 雙重木柵防線', startM: 1680, speedMult: 0.95 },
+      { id: 's1_g2', type: 'gap', style: 'wood', name: '🌉 終點峽谷飛躍', startM: 1820, endM: 1854, rampLengthM: 18, rampHeightM: 2.6, speedMult: 0.98 },
     ],
     hdri: 'stage1_alpine.hdr',
     groundTex: 'grass',
@@ -71,12 +71,12 @@ export const STAGES = [
     difficulty: '★★★☆',
     laps: 1,
     parkourHazards: [
-      { id: 's2_b1', type: 'barrier', style: 'rock', name: '🪨 紅岩落石路障', startM: 300, speedMult: 1.08 },
-      { id: 's2_b2', type: 'barrier', style: 'rock', name: '🪨 雙連發巨岩障', startM: 560, speedMult: 1.12 },
-      { id: 's2_g1', type: 'gap', style: 'wood', name: '🏜️ 紅岩大斷崖', startM: 920, endM: 958, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.15, highMult: 1.28, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1140 },
-      { id: 's2_m1', type: 'mud', style: 'mud', name: '🟤 下層流沙陷阱', startM: 1010, endM: 1110, speedMult: 1.10, severity: 3.6, lowerOnly: true },
-      { id: 's2_m2', type: 'mud', style: 'mud', name: '🏜️ KOM 陡坡深流沙', startM: 1450, endM: 1545, speedMult: 1.12, severity: 3.4 },
-      { id: 's2_c1', type: 'collapse', style: 'collapse', name: '⚠️ 崩塌紅岩吊橋逃生', startM: 1850, endM: 2150, speedMult: 1.14 },
+      { id: 's2_b1', type: 'barrier', style: 'rock', name: '🪨 紅岩落石路障', startM: 300, speedMult: 0.95 },
+      { id: 's2_b2', type: 'barrier', style: 'rock', name: '🪨 雙連發巨岩障', startM: 560, speedMult: 0.98 },
+      { id: 's2_g1', type: 'gap', style: 'wood', name: '🏜️ 紅岩大斷崖', startM: 920, endM: 958, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.0, highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1140 },
+      { id: 's2_m1', type: 'mud', style: 'mud', name: '🟤 下層流沙陷阱', startM: 1010, endM: 1055, speedMult: 0.95, severity: 3.6, lowerOnly: true },
+      { id: 's2_m2', type: 'mud', style: 'mud', name: '🏜️ KOM 陡坡深流沙', startM: 1450, endM: 1500, speedMult: 0.98, severity: 3.4 },
+      { id: 's2_c1', type: 'collapse', style: 'collapse', name: '⚠️ 崩塌紅岩吊橋逃生', startM: 1700, endM: 2000, speedMult: 1.02 },
     ],
     hdri: 'stage2_canyon.hdr',
     groundTex: 'canyon',
@@ -122,12 +122,12 @@ export const STAGES = [
     difficulty: '★★★★',
     laps: 1,
     parkourHazards: [
-      { id: 's3_b1', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #1', startM: 280, speedMult: 1.10 },
-      { id: 's3_b2', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #2', startM: 470, speedMult: 1.14 },
-      { id: 's3_m1', type: 'mud', style: 'snow', name: '❄️ 極地深雪陷落帶', startM: 760, endM: 860, speedMult: 1.10, severity: 3.7 },
-      { id: 's3_g1', type: 'gap', style: 'wood', name: '❄️ 冰川連跳 #1', startM: 1140, endM: 1176, rampLengthM: 18, rampHeightM: 2.7, speedMult: 1.15 },
-      { id: 's3_g2', type: 'gap', style: 'wood', name: '❄️ 冰川大斷崖 #2', startM: 1420, endM: 1460, rampLengthM: 20, rampHeightM: 3.0, speedMult: 1.18, highMult: 1.30, hasHighTrack: true, highTrackY: 5.0, highTrackEndM: 1650 },
-      { id: 's3_c1', type: 'collapse', style: 'collapse', name: '❄️ 極地雪崩生死追擊', startM: 1820, endM: 2220, speedMult: 1.18 },
+      { id: 's3_b1', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #1', startM: 280, speedMult: 0.98 },
+      { id: 's3_b2', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #2', startM: 470, speedMult: 1.02 },
+      { id: 's3_m1', type: 'mud', style: 'snow', name: '❄️ 極地深雪陷落帶', startM: 760, endM: 810, speedMult: 1.0, severity: 3.7 },
+      { id: 's3_g1', type: 'gap', style: 'wood', name: '❄️ 冰川連跳 #1', startM: 1140, endM: 1176, rampLengthM: 18, rampHeightM: 2.7, speedMult: 1.02 },
+      { id: 's3_g2', type: 'gap', style: 'wood', name: '❄️ 冰川大斷崖 #2', startM: 1420, endM: 1460, rampLengthM: 20, rampHeightM: 3.0, speedMult: 1.05, highMult: 1.18, hasHighTrack: true, highTrackY: 5.0, highTrackEndM: 1650 },
+      { id: 's3_c1', type: 'collapse', style: 'collapse', name: '❄️ 極地雪崩生死追擊', startM: 1720, endM: 2080, speedMult: 1.05 },
     ],
     hdri: 'stage3_glacier.hdr',
     groundTex: 'snow',
@@ -173,10 +173,10 @@ export const STAGES = [
     difficulty: '★★★★★',
     laps: 1,
     parkourHazards: [
-      { id: 's4_b1', type: 'barrier', style: 'neon', name: '⚡ 霓虹能量牆 #1', startM: 350, speedMult: 1.14 },
-      { id: 's4_g1', type: 'gap', style: 'wood', name: '🌃 高架斷橋飛躍', startM: 880, endM: 920, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.18, highMult: 1.32, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1120 },
-      { id: 's4_b2', type: 'barrier', style: 'neon', name: '⚡ 港灣雷射防線', startM: 1480, speedMult: 1.18 },
-      { id: 's4_c1', type: 'collapse', style: 'collapse', name: '🔥 跨海崩塌大橋決戰', startM: 1860, endM: 2260, speedMult: 1.20 },
+      { id: 's4_b1', type: 'barrier', style: 'neon', name: '⚡ 霓虹能量牆 #1', startM: 350, speedMult: 1.0 },
+      { id: 's4_g1', type: 'gap', style: 'wood', name: '🌃 高架斷橋飛躍', startM: 880, endM: 920, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.05, highMult: 1.2, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1120 },
+      { id: 's4_b2', type: 'barrier', style: 'neon', name: '⚡ 港灣雷射防線', startM: 1480, speedMult: 1.06 },
+      { id: 's4_c1', type: 'collapse', style: 'collapse', name: '🔥 跨海崩塌大橋決戰', startM: 1860, endM: 2260, speedMult: 1.08 },
     ],
     hdri: 'stage4_neon.hdr',
     groundTex: 'urban',
@@ -284,44 +284,4 @@ export function buildStageCourse(stageConfig) {
     sampleAtDistance,
     getUpcomingCue,
   };
-}
-
-/**
- * Pure-cadence cycling physics (D5/D9 compliant — no gear cheating).
- */
-export function stepCyclingPhysics({
-  speedMs,
-  rpm,
-  rpmBase = 74,
-  grade,
-  drafting,
-  feverTier = 1,
-  inMud = false,
-  dt,
-}) {
-  const safeRpm = Math.max(0, rpm);
-  const base = Math.max(45, rpmBase);
-  const u = safeRpm / base;
-
-  const feverBonus = 1 + Math.max(0, feverTier - 1) * 0.045;
-  const watts = safeRpm > 8 ? 185 * Math.pow(u, 1.55) * feverBonus : 0;
-
-  const massKg = 76;
-  const g = 9.81;
-  const crr = 0.0045;
-  const cda = drafting ? 0.22 : 0.33;
-  const rho = 1.225;
-
-  const vEff = Math.max(speedMs, 2.2);
-  const fDrive = watts / vEff;
-  const fAero = 0.5 * rho * cda * speedMs * speedMs;
-  const fRoll = speedMs > 0.05 ? crr * massKg * g : 0;
-  const fGrav = massKg * g * Math.max(-0.08, Math.min(0.095, grade)) * 0.55;
-
-  const accel = (fDrive - fAero - fRoll - fGrav) / massKg;
-  // Disable safety minimum speed inside mud/deep-snow so slow entry truly bogs down & fails!
-  const minPedalSpeed = !inMud && safeRpm > 20 ? 3.5 : 0;
-  const nextSpeed = Math.max(minPedalSpeed, Math.min(24.0, speedMs + accel * dt));
-
-  return { speedMs: nextSpeed, watts: Math.round(watts) };
 }

@@ -52,8 +52,8 @@
 
     .toolbar {
       position: fixed;
-      left: 14px;
-      top: 12px;
+      left: 10px;
+      top: 8px;
       display: flex;
       gap: 6px;
       z-index: 30;
@@ -78,39 +78,26 @@
 
     .top-center {
       position: absolute;
-      top: 10px;
+      top: 8px;
       left: 50%;
       transform: translateX(-50%);
-      width: min(580px, 66vw);
+      width: min(440px, 54vw);
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 6px;
+      gap: 4px;
     }
-    .lap-strip {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-      font-weight: 800;
+    .cue-pill {
       padding: 4px 12px;
       border-radius: 999px;
-      background: rgba(10, 16, 28, 0.78);
+      background: rgba(10, 16, 28, 0.55);
       border: 1px solid var(--border);
-    }
-    .lap-strip .lap-tag { color: var(--gold); }
-    .lap-strip .stage-tag { color: var(--accent); }
-    .cue-pill {
-      padding: 7px 16px;
-      border-radius: 999px;
-      background: var(--glass);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--border);
-      font-size: clamp(12px, 2.1vw, 16px);
+      font-size: clamp(11px, 1.8vw, 14px);
       font-weight: 800;
       text-align: center;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      transition: opacity 0.3s;
     }
+    .cue-pill.hidden { opacity: 0; }
     .cue-pill.telegraph {
       background: rgba(225, 29, 72, 0.92);
       border-color: #fde047;
@@ -121,9 +108,9 @@
       background: rgba(10, 16, 28, 0.88);
       border: 1.5px solid #f43f5e;
       border-radius: 12px;
-      padding: 6px 12px;
+      padding: 3px 10px;
       display: none;
-      box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);
+      box-shadow: 0 0 14px rgba(244, 63, 94, 0.35);
     }
     .parkour-bar-wrap.show { display: block; }
     .parkour-bar-wrap.ready {
@@ -134,8 +121,8 @@
       border-color: #fbbf24;
       box-shadow: 0 0 26px rgba(251, 191, 36, 0.7);
     }
-    .pk-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 900; margin-bottom: 4px; }
-    .pk-track { height: 9px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .pk-head { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 900; margin-bottom: 3px; }
+    .pk-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
     .pk-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f43f5e, #fbbf24, #34d399); transition: width 0.08s; }
     #failFlash {
       position: fixed;
@@ -187,124 +174,85 @@
     .state-banner.high { display: inline-block; background: rgba(251, 191, 36, 0.9); color: #0b1120; }
     .state-banner.mud { display: inline-block; background: rgba(146, 64, 14, 0.92); color: #fef3c7; border: 1px solid #fbbf24; }
     .route-bar {
-      width: 100%; height: 7px; border-radius: 999px;
-      background: rgba(15, 23, 42, 0.68);
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      width: 100%; height: 4px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.5);
       overflow: hidden;
     }
     .route-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #34d399, #fbbf24, #38bdf8, #f43f5e); }
-    .route-meta {
-      width: 100%;
-      display: flex;
-      justify-content: space-between;
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--muted);
-      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
-    }
 
     .top-right {
       position: absolute;
-      top: 10px;
-      right: 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 6px;
+      top: 8px;
+      right: 10px;
     }
     .rank-card {
-      background: var(--glass);
-      backdrop-filter: blur(8px);
+      background: rgba(10, 16, 28, 0.55);
       border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 6px 14px;
-      text-align: right;
-    }
-    .rank-val { font-size: clamp(22px, 3.8vw, 32px); font-weight: 900; color: var(--gold); line-height: 1; }
-    .rank-sub { font-size: 11px; font-weight: 700; color: var(--muted); }
-    .score-line { font-size: 13px; font-weight: 900; color: #f8fafc; margin-top: 2px; }
-
-    .fever-badge {
-      padding: 5px 12px;
       border-radius: 12px;
-      background: var(--glass);
-      border: 1px solid var(--border);
-      min-width: 136px;
+      padding: 4px 10px;
       text-align: right;
+      min-width: 92px;
     }
-    .fever-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 900; }
-    .fever-tier { color: var(--gold); }
-    .fever-bar { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.16); margin-top: 4px; overflow: hidden; }
+    .rank-val { font-size: clamp(18px, 3vw, 26px); font-weight: 900; color: var(--gold); line-height: 1; }
+    .rank-val .fever-tier { font-size: 13px; margin-left: 6px; color: #fde68a; }
+    .rank-sub { font-size: 10px; font-weight: 700; color: var(--muted); }
+    .fever-bar { height: 3px; border-radius: 999px; background: rgba(255,255,255,0.16); margin-top: 3px; overflow: hidden; }
     .fever-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #34d399, #fbbf24, #f43f5e); transition: width 0.12s; }
-
-    .draft-box {
-      padding: 5px 12px;
-      border-radius: 12px;
-      background: rgba(14, 165, 233, 0.88);
-      border: 1px solid #bae6fd;
-      min-width: 136px;
-      font-size: 11px;
-      font-weight: 800;
-      display: none;
-    }
-    .draft-box.on { display: block; }
-    .draft-bar { height: 5px; border-radius: 999px; background: rgba(0,0,0,0.3); margin-top: 3px; overflow: hidden; }
-    .draft-fill { height: 100%; width: 0%; background: #fde047; }
+    .draft-bar { height: 3px; border-radius: 999px; background: rgba(0,0,0,0.3); margin-top: 3px; overflow: hidden; display: none; }
+    .draft-bar.on { display: block; }
+    .draft-fill { height: 100%; width: 0%; background: #38bdf8; }
 
     .bottom-left {
       position: absolute;
-      left: 16px;
-      bottom: 14px;
-      background: var(--glass);
-      backdrop-filter: blur(10px);
+      left: 10px;
+      bottom: 8px;
+      background: rgba(10, 16, 28, 0.55);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 10px 16px;
-      min-width: 245px;
+      border-radius: 14px;
+      padding: 6px 12px;
     }
-    .speed-row { display: flex; align-items: baseline; gap: 6px; }
-    .speed-val { font-size: clamp(36px, 6.2vw, 52px); font-weight: 900; line-height: 1; }
-    .speed-unit { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .speed-row { display: flex; align-items: baseline; gap: 5px; }
+    .speed-val { font-size: clamp(28px, 5vw, 42px); font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 11px; font-weight: 700; color: var(--muted); }
     .cadence-zone-row {
-      margin-top: 5px;
+      margin-top: 4px;
       display: flex;
+      gap: 10px;
       justify-content: space-between;
       align-items: center;
       font-size: 12px;
       font-weight: 800;
-      padding: 4px 8px;
+      padding: 2px 8px;
       border-radius: 8px;
       background: rgba(255, 255, 255, 0.08);
+      border: 1px solid transparent;
     }
     .cadence-zone-row.in-zone {
       background: rgba(52, 211, 153, 0.24);
-      border: 1px solid rgba(52, 211, 153, 0.65);
+      border-color: rgba(52, 211, 153, 0.65);
       color: #a7f3d0;
     }
-    .stats-row { margin-top: 6px; display: flex; gap: 12px; font-size: 12px; font-weight: 800; color: var(--muted); }
-    .stats-row strong { color: var(--text); }
-    .nitro-wrap { margin-top: 7px; }
-    .nitro-label { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800; color: var(--gold); margin-bottom: 3px; }
-    .nitro-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .nitro-bar { height: 4px; margin-top: 5px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
     .nitro-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f43f5e); transition: width 0.1s; }
 
     .bottom-right {
       position: absolute;
-      right: 16px;
-      bottom: 14px;
-      background: var(--glass);
-      backdrop-filter: blur(10px);
+      right: 10px;
+      bottom: 8px;
+      background: rgba(10, 16, 28, 0.55);
       border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 10px 14px;
+      border-radius: 12px;
+      padding: 4px 10px;
       text-align: right;
       pointer-events: auto;
     }
-    .grade-val { font-size: 20px; font-weight: 900; }
+    .grade-val { font-size: 15px; font-weight: 900; }
     .grade-up { color: #fb7185; }
     .grade-down { color: #34d399; }
     .grade-flat { color: #cbd5e1; }
-    .gear-advisory { font-size: 13px; font-weight: 800; color: var(--gold); margin-top: 4px; }
+    .gear-advisory { font-size: 12px; font-weight: 800; color: var(--gold); margin-top: 2px; }
+    .ble-row { display: none; }
+    .ble-row.show { display: block; }
     .ble-health-pill {
       margin-top: 6px;
       font-size: 11px;
@@ -320,17 +268,19 @@
     }
     .ble-health-pill.warn { color: var(--gold); border-color: rgba(251,191,36,0.5); }
     .ble-health-pill.err { color: var(--red); border-color: rgba(244,63,94,0.6); }
-    .fps-pill { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .fps-pill { display: none; font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .debug-hud .fps-pill { display: block; }
+    .riding .hide-in-ride { display: none; }
 
     #demoBar {
       position: fixed;
       left: 50%;
-      bottom: 14px;
+      bottom: 8px;
       transform: translateX(-50%);
-      background: var(--glass);
+      background: rgba(10, 16, 28, 0.55);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 6px 12px;
+      padding: 4px 8px;
       display: none;
       align-items: center;
       gap: 8px;
@@ -339,19 +289,21 @@
       font-weight: 700;
     }
     #demoBar.show { display: flex; }
+    #demoBar input { width: min(150px, 18vw); }
 
     #toast {
       position: fixed;
       left: 50%;
-      top: 118px;
+      top: 24%;
+      max-width: 60vw;
       transform: translateX(-50%) translateY(-10px);
-      background: rgba(10, 16, 28, 0.92);
+      background: rgba(10, 16, 28, 0.72);
       border: 1px solid var(--gold);
       color: #fff;
-      padding: 9px 18px;
+      padding: 5px 14px;
       border-radius: 12px;
       font-weight: 800;
-      font-size: 14px;
+      font-size: 13px;
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s, transform 0.2s;
@@ -485,20 +437,16 @@
   <div id="rewindFx"><div class="rewind-pill">⏪ REWINDING TO CHECKPOINT...</div></div>
 
   <div class="toolbar">
-    <button class="icon-btn" id="btnMute">🔊 音效開</button>
-    <button class="icon-btn" id="btnBloom">✨ 光影高畫質</button>
-    <a class="icon-btn" href="./da1605-ble-recorder.html" target="_blank">📡 BLE 驗證</a>
-    <button class="icon-btn" id="btnBackTitle" style="display:none">🏠 選關卡</button>
+    <button class="icon-btn" id="btnBackTitle" style="display:none" aria-label="回關卡選單">🏠</button>
+    <button class="icon-btn" id="btnMute" aria-label="音效">🔊</button>
+    <button class="icon-btn hide-in-ride" id="btnBloom">✨ 光影高畫質</button>
+    <a class="icon-btn hide-in-ride" href="./da1605-ble-recorder.html" target="_blank">📡 BLE 驗證</a>
   </div>
 
   <!-- Live Racing HUD -->
   <div id="hud">
     <div class="top-center">
-      <div class="lap-strip">
-        <span class="lap-tag" id="hudLap">LAP 1/2</span>
-        <span class="stage-tag" id="hudStage">🌲 阿爾卑斯松林環道</span>
-        <span class="state-banner" id="hudStateBanner"></span>
-      </div>
+      <span class="state-banner" id="hudStateBanner"></span>
       <div class="cue-pill" id="hudCue">準備發車</div>
       <div class="parkour-bar-wrap" id="parkourWrap">
         <div class="pk-head">
@@ -508,28 +456,14 @@
         <div class="pk-track"><div class="pk-fill" id="pkFill"></div></div>
       </div>
       <div class="route-bar"><div class="route-fill" id="hudProgress"></div></div>
-      <div class="route-meta">
-        <span id="hudSeg">賽段</span>
-        <span id="hudDist">0.00 / 4.80 km</span>
-      </div>
     </div>
 
     <div class="top-right">
       <div class="rank-card">
-        <div class="rank-val" id="hudRank">#6</div>
-        <div class="rank-sub" id="hudAhead">前方對手 68m</div>
-        <div class="score-line" id="hudScore">0 PTS</div>
-      </div>
-      <div class="fever-badge">
-        <div class="fever-head">
-          <span>FEVER</span>
-          <span class="fever-tier" id="hudFeverTier">1×</span>
-        </div>
+        <div class="rank-val"><span id="hudRank">#6</span><span class="fever-tier" id="hudFeverTier">1×</span></div>
+        <div class="rank-sub" id="hudAhead">前方 68m</div>
         <div class="fever-bar"><div class="fever-fill" id="hudFeverFill"></div></div>
-      </div>
-      <div class="draft-box" id="hudDraftBox">
-        <div>💨 尾流彈射充能中</div>
-        <div class="draft-bar"><div class="draft-fill" id="hudDraftFill"></div></div>
+        <div class="draft-bar" id="hudDraftBox"><div class="draft-fill" id="hudDraftFill"></div></div>
       </div>
     </div>
 
@@ -542,20 +476,13 @@
         <span id="hudRpm">0 RPM</span>
         <span id="hudTargetBand">目標 65–83</span>
       </div>
-      <div class="stats-row">
-        <span><strong id="hudWatts">0</strong> W</span>
-        <span>基準 <strong id="hudBase">74</strong> RPM</span>
-      </div>
-      <div class="nitro-wrap">
-        <div class="nitro-label"><span>🚀 NITRO OVERDRIVE</span><span id="hudNitroPct">0%</span></div>
-        <div class="nitro-bar"><div class="nitro-fill" id="hudNitroFill"></div></div>
-      </div>
+      <div class="nitro-bar"><div class="nitro-fill" id="hudNitroFill"></div></div>
     </div>
 
     <div class="bottom-right">
       <div class="grade-val grade-flat" id="hudGrade">0.0%</div>
-      <div class="gear-advisory" id="hudGearRec">建議阻力 3–4 段</div>
-      <div>
+      <div class="gear-advisory" id="hudGearRec">阻力 3–4 段</div>
+      <div class="ble-row" id="hudBleRow">
         <div class="ble-health-pill" id="hudBleHealth">📡 等待感測器</div>
         <button class="icon-btn" id="btnReconnectBle" style="display:none;margin-left:4px;padding:3px 8px;font-size:11px">🔄 手動重連</button>
       </div>
@@ -564,12 +491,12 @@
   </div>
 
   <div id="demoBar">
-    <span>模擬 RPM</span>
+    <span>RPM</span>
     <input id="simSlider" type="range" min="0" max="140" value="76" />
     <span id="simVal">76</span>
-    <button class="icon-btn" id="btnSimSlow" style="padding:3px 7px;font-size:11px">🐢 慢速(35)</button>
-    <button class="icon-btn" id="btnSimCruise" style="padding:3px 7px;font-size:11px">🚴 巡航(76)</button>
-    <button class="icon-btn" id="btnSimSprint" style="padding:3px 7px;font-size:11px">🔥 衝刺(118)</button>
+    <button class="icon-btn" id="btnSimSlow" style="padding:3px 7px;font-size:11px" aria-label="慢速 35">🐢</button>
+    <button class="icon-btn" id="btnSimCruise" style="padding:3px 7px;font-size:11px" aria-label="巡航 76">🚴</button>
+    <button class="icon-btn" id="btnSimSprint" style="padding:3px 7px;font-size:11px" aria-label="衝刺 118">🔥</button>
   </div>
 
   <div id="toast"></div>
@@ -694,13 +621,33 @@
       if (document.visibilityState === 'visible' && game.phase === 'playing') requestWakeLock();
     });
 
+    const DEBUG_HUD = new URLSearchParams(location.search).has('debug');
+    if (DEBUG_HUD) document.body.classList.add('debug-hud');
+
     let toastTimer = null;
     function showToast(msg) {
       const el = $('toast');
       el.textContent = msg;
       el.classList.add('show');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    // Cue line: telegraphs (hazard, gate, sprint) stay visible; ordinary segment hints show
+    // for a few seconds when they change, then hide so the road and car stay in view.
+    const CUE_HOLD_MS = 4000;
+    let cueText = '';
+    let cueShownAt = 0;
+    function updateCue(h) {
+      const el = $('hudCue');
+      if (h.cueText !== cueText) {
+        cueText = h.cueText;
+        cueShownAt = performance.now();
+        el.textContent = cueText;
+      }
+      const visible = h.isTelegraph || performance.now() - cueShownAt < CUE_HOLD_MS;
+      el.classList.toggle('telegraph', h.isTelegraph);
+      el.classList.toggle('hidden', !visible);
     }
 
     function drawSparkline(canvas, data) {
@@ -754,6 +701,7 @@
         $('ovSummary').classList.toggle('visible', phase === 'finished');
         $('hud').classList.toggle('visible', phase === 'playing' || phase === 'paused');
         $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' ? 'inline-block' : 'none';
+        document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused');
         $('demoBar').classList.toggle('show', phase === 'playing' && game.adapter.mode === 'keyboard');
         if (phase === 'playing') requestWakeLock();
       },
@@ -764,19 +712,13 @@
       },
       onHudTick(h) {
         if (h.phase !== 'playing' && h.phase !== 'paused') return;
-        $('hudLap').textContent = `LAP ${h.lap}/${h.totalLaps}`;
-        $('hudStage').textContent = h.stageName;
-        $('hudCue').textContent = h.cueText;
-        $('hudCue').classList.toggle('telegraph', h.isTelegraph);
+        updateCue(h);
         $('hudProgress').style.width = `${(h.progress * 100).toFixed(1)}%`;
-        $('hudSeg').textContent = h.segName;
-        $('hudDist').textContent = `${h.distKm.toFixed(2)} / ${h.totalKm.toFixed(2)} km`;
 
         $('hudRank').textContent = `#${h.rank}`;
         $('hudAhead').textContent = Number.isFinite(h.nearestAheadM)
-          ? `前方對手 ${Math.round(h.nearestAheadM)}m`
-          : '🏆 目前領先！';
-        $('hudScore').textContent = `${h.score.toLocaleString()} PTS`;
+          ? `前方 ${Math.round(h.nearestAheadM)}m`
+          : '🏆 領先';
 
         $('hudFeverTier').textContent = `${h.feverTier}×`;
         $('hudFeverFill').style.width = `${Math.round(h.feverCharge * 100)}%`;
@@ -788,19 +730,14 @@
         $('hudRpm').textContent = `${Math.round(h.rpmHud)} RPM`;
         $('hudTargetBand').textContent = `目標 ${h.targetRpmLo}–${h.targetRpmHi}`;
         $('hudZoneRow').classList.toggle('in-zone', h.inTargetBand);
-        $('hudWatts').textContent = h.watts;
-        $('hudBase').textContent = Math.round(h.rpmBase);
-
-        const nitroPct = Math.round(h.nitroRatio * 100);
-        $('hudNitroPct').textContent = h.nitroActive ? 'ACTIVE!' : `${nitroPct}%`;
-        $('hudNitroFill').style.width = `${nitroPct}%`;
+        $('hudNitroFill').style.width = `${Math.round(h.nitroRatio * 100)}%`;
         $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
 
         const gEl = $('hudGrade');
         gEl.textContent = `${h.gradePct >= 0 ? '+' : ''}${h.gradePct.toFixed(1)}%`;
         gEl.className = 'grade-val ' + (h.gradePct > 1.5 ? 'grade-up' : h.gradePct < -1.5 ? 'grade-down' : 'grade-flat');
-        $('hudGearRec').textContent = `建議阻力 ${h.gearRec}`;
-        $('hudFps').textContent = `${Math.round(h.fps)} FPS`;
+        $('hudGearRec').textContent = `阻力 ${h.gearRec}`;
+        if (DEBUG_HUD) $('hudFps').textContent = `${Math.round(h.fps)} FPS`;
 
         // 5-second ahead Parkour Speed-Gate Telegraph Gauge!
         const pkWrap = $('parkourWrap');
@@ -811,10 +748,10 @@
           pkWrap.classList.toggle('high-ready', tg.isHighReady);
           $('pkName').textContent = `${tg.hazard.name}（${Math.round(tg.distAheadM)}m）`;
           $('pkStatus').textContent = tg.isHighReady
-            ? '🌟 高空捷徑速度達標！'
+            ? '🌟 捷徑達標'
             : tg.isReady
-            ? '✅ 突破速度達標！保持衝刺！'
-            : `🔥 還差 ${Math.max(1, Math.round((1 - tg.readyRatio) * 100))}% 速度！狂踩加速！`;
+            ? '✅ 速度夠'
+            : `⬆ 加速 ${Math.max(1, Math.round((1 - tg.readyRatio) * 100))}%`;
           $('pkFill').style.width = `${Math.min(100, Math.round(tg.readyRatio * 100))}%`;
         } else {
           pkWrap.classList.remove('show', 'ready', 'high-ready');
@@ -838,6 +775,7 @@
         if (h.mode === 'ble') {
           const bh = h.bleHealth;
           const batt = bh.batteryPct !== null ? ` · 🔋${bh.batteryPct}%` : '';
+          $('hudBleRow').classList.toggle('show', !h.bleConnected);
           if (h.bleConnected) {
             bleEl.className = 'ble-health-pill';
             bleEl.textContent = `📡 BLE 穩定 ${bh.intervalMs ? bh.intervalMs + 'ms' : ''}${batt}`;
@@ -852,6 +790,7 @@
             btnRec.style.display = 'inline-block';
           }
         } else {
+          $('hudBleRow').classList.remove('show');
           bleEl.className = 'ble-health-pill';
           bleEl.textContent = h.mode === 'keyboard' ? '⌨️ 模擬模式' : '📂 回放模式';
           btnRec.style.display = 'none';
@@ -954,7 +893,7 @@
 
     $('btnMute').addEventListener('click', () => {
       const muted = game.audio.toggleMute();
-      $('btnMute').textContent = muted ? '🔇 靜音' : '🔊 音效開';
+      $('btnMute').textContent = muted ? '🔇' : '🔊';
     });
 
     $('btnBloom').addEventListener('click', () => {

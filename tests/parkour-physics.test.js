@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 
 import {
   computeJumpArc,
-  computeMudDragAccel,
+  stepMudSpeed,
+  ASSIST_AFTER_FAILS,
+  MUD_CARRY_RATIO,
   calibrateRequiredSpeed,
   ParkourEngine,
 } from '../src/web/game/parkour-physics.js';
@@ -17,20 +19,24 @@ test('Kyle Pittman jump arc satisfies exact peak height and faster descent than 
   assert.ok(Math.abs(derivedPeak - 5.0) < 1e-6);
 });
 
-test('Mud drag is nonlinearly stickier at low speed than high entry speed', () => {
-  const slowDrag = computeMudDragAccel(3.0, 3.2);
-  const fastDrag = computeMudDragAccel(24.0, 3.2);
-  assert.ok(slowDrag > fastDrag * 2.0, `Expected slowDrag (${slowDrag}) > 2x fastDrag (${fastDrag})`);
+test('Mud speed decays toward a share of effort speed, and more effort always lifts it', () => {
+  // Entry momentum fades but never below the carry share of the current effort speed.
+  let v = 26;
+  for (let i = 0; i < 600; i++) v = stepMudSpeed(v, 20, 3.4, 1 / 60);
+  assert.ok(Math.abs(v - 20 * MUD_CARRY_RATIO) < 1e-6, `settles at carry share, got ${v}`);
+  // A rider who slowed down in the mud recovers by pedalling harder (no runaway bogging).
+  let slow = 5;
+  for (let i = 0; i < 180; i++) slow = stepMudSpeed(slow, 24, 3.4, 1 / 60);
+  assert.ok(slow > 5 + 10, `pedalling harder must raise mud speed, got ${slow}`);
 });
 
-test('Anti-frustration DDA discounts threshold after 2 consecutive fails, capped at 15%', () => {
-  const base = calibrateRequiredSpeed(20, 1.2, 0);
-  const fail1 = calibrateRequiredSpeed(20, 1.2, 1);
-  const fail2 = calibrateRequiredSpeed(20, 1.2, 2);
-  const fail10 = calibrateRequiredSpeed(20, 1.2, 10);
-  assert.equal(base, fail1);
-  assert.ok(Math.abs(fail2 - base * 0.95) < 1e-6);
-  assert.ok(Math.abs(fail10 - base * 0.85) < 1e-6);
+test('Anti-frustration: -8 % per fail (cap -24 %) and assist after repeated fails', () => {
+  const base = calibrateRequiredSpeed(20, 1.0, 0);
+  assert.equal(base, 20);
+  assert.ok(Math.abs(calibrateRequiredSpeed(20, 1.0, 1) - 18.4) < 1e-9);
+  assert.ok(Math.abs(calibrateRequiredSpeed(20, 1.0, 2) - 16.8) < 1e-9);
+  assert.equal(calibrateRequiredSpeed(20, 1.0, ASSIST_AFTER_FAILS), 0);
+  assert.equal(calibrateRequiredSpeed(20, 1.0, ASSIST_AFTER_FAILS - 1) > 0, true);
 });
 
 test('Gap jump succeeds at >= threshold speed and fails + rewinds at low speed', () => {
@@ -85,7 +91,7 @@ test('Breakable barrier smashes with 65ms hitstop when fast, crashes when slow',
   assert.equal(engSlow.state, 'failing');
 });
 
-test('Slow entry into mud pit truly bogs down to stuck_in_mud fail and rewinds', () => {
+test('Mud: low effort gets stuck, baseline effort gets through', () => {
   const mud = { id: 'm1', type: 'mud', startM: 500, endM: 600, severity: 3.6 };
   const eng = new ParkourEngine([mud], { baseWorldSpeedMs: 18.2 });
   let dist = 502;
@@ -102,6 +108,19 @@ test('Slow entry into mud pit truly bogs down to stuck_in_mud fail and rewinds',
     }
   }
   assert.equal(stuck, true, 'Expected slow mud entry to stall and trigger stuck_in_mud');
+
+  // Rider at baseline effort speed (= baseWorldSpeedMs) crosses the same pit.
+  const eng2 = new ParkourEngine([{ ...mud }], { baseWorldSpeedMs: 18.2 });
+  let d2 = 495;
+  let cleared = false;
+  for (let i = 0; i < 1200 && !cleared; i++) {
+    const dt = 1 / 60;
+    const res = eng2.step({ distanceM: d2, worldSpeedMs: 18.2, dt });
+    assert.ok(!res.events.some((e) => e.type === 'fail'), 'baseline effort must not get stuck');
+    d2 = res.distanceM + res.worldSpeedMs * dt;
+    if (res.events.some((e) => e.type === 'mud_clear')) cleared = true;
+  }
+  assert.equal(cleared, true);
 });
 
 test('High-speed launch onto Sonic High-Track gap lands cleanly on elevated skybridge', () => {
@@ -132,5 +151,5 @@ test('High-speed launch onto Sonic High-Track gap lands cleanly on elevated skyb
 test('Uphill slope compensation relaxes required speed fairly on steep climbs', () => {
   const flatReq = calibrateRequiredSpeed(18.2, 1.15, 0, 0);
   const uphillReq = calibrateRequiredSpeed(18.2, 1.15, 0, 0.07);
-  assert.ok(uphillReq < flatReq && uphillReq >= flatReq * 0.82);
+  assert.ok(uphillReq < flatReq && uphillReq >= flatReq * 0.9);
 });

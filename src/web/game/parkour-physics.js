@@ -1,15 +1,23 @@
 /**
- * Pure-Logic Kinetic Momentum Parkour Physics & Curves Engine v2.0 (Calibrated).
+ * Pure-logic parkour hazards: gaps (with optional high track), barriers, mud, collapse chase.
  *
- * Calibrated for real DA1605 1Hz cycling dynamics:
- *  - Base world cruise speed aligned to stepCyclingPhysics(u=1.0) * WORLD_SPEED_SCALE (~18.2 m/s)
- *  - Exact launch-height-aware Kyle Pittman (GDC 2016) asymmetric parabola:
- *    launches cleanly from rampHeightM, guarantees speed >= reqSpeed clears gapW,
- *    and cleanly lands on Sonic High-Track deck when speed >= highSpeed!
- *  - Slope-compensated thresholds so uphill hazards remain challenging yet fair
- *  - True nonlinear mud bogging (actually traps slow riders < 3.0 m/s for 1.4s -> fail & rewind!)
- *  - 65ms Hit-stop barrier smash + 1.5s Trackmania instant checkpoint rewind + anti-frustration DDA
+ * Thresholds are multiples of the world speed at the rider's own baseline cadence
+ * (CRUISE_WORLD_SPEED, see effort-model.js), so speedMult 1.0 means "your normal pace".
+ * Every hazard is judged on world speed, which is already smoothed by EffortSpeed, so a
+ * single late DA1605 packet cannot decide a pass or a fail.
  */
+
+import { CRUISE_WORLD_SPEED, gradeSpeedFactor } from './effort-model.js';
+
+/** Fails on the same hazard before the assist lets the rider through. */
+export const ASSIST_AFTER_FAILS = 3;
+/** Distance (m) the rewind puts the rider before the failed hazard. */
+export const REWIND_RUNUP_M = 120;
+/** In mud the rider keeps this share of their effort speed. */
+export const MUD_CARRY_RATIO = 0.7;
+/** Stuck when mud speed stays below this share of the hazard requirement. */
+export const MUD_STUCK_RATIO = 0.62;
+export const MUD_STUCK_SEC = 1.6;
 
 /**
  * Kyle Pittman (GDC 2016) asymmetric jump parabola accounting for ramp launch height.
@@ -42,32 +50,32 @@ export function solveJumpArcForAirTime(launchY, riseAboveRamp, targetAirTime, fa
 }
 
 /**
- * Nonlinear mud/deep-snow deceleration (m/s^2).
- * Lower speeds suffer exponentially stickier drag (wheel bogging), while high entry speed glides across.
+ * Mud speed step. Drag that grows as speed falls is a trap: once slowed, no cadence can
+ * recover and the rider fails regardless of effort. Here mud only pulls speed toward
+ * MUD_CARRY_RATIO of the rider's current effort speed: entry momentum fades at `severity`
+ * m/s^2, and pedalling harder always raises the mud speed again.
  */
-export function computeMudDragAccel(speedMs, severity = 3.4) {
-  const v = Math.max(1.2, speedMs);
-  return severity * (1.0 + 5.8 / v);
+export function stepMudSpeed(mudSpeed, effortSpeed, severity, dt) {
+  const target = effortSpeed * MUD_CARRY_RATIO;
+  if (mudSpeed > target) return Math.max(target, mudSpeed - severity * dt);
+  return Math.min(target, mudSpeed + 6 * dt);
 }
 
 /**
- * Calibrate required speed (world m/s) to rider's real cruise baseline, terrain slope & anti-frustration DDA.
- * - Uphill grade (>0) gently relaxes world speed target so steep climbs stay conquerable.
- * - After 2 consecutive fails on the same obstacle, subtly lowers requirement by 5% per fail (cap 15%).
+ * Required world speed for a hazard.
+ * - Slope: scaled by the same factor the effort model applies to speed, so a climb never
+ *   turns the rider's own baseline into a fail.
+ * - Anti-frustration: the requirement drops with each fail on this hazard; from
+ *   ASSIST_AFTER_FAILS on it is 0, so a rider can never loop on one obstacle.
  */
-export function calibrateRequiredSpeed(
-  baseWorldSpeedMs,
-  multiplier,
-  consecutiveFails = 0,
-  grade = 0
-) {
-  const ddaDiscount = consecutiveFails >= 2 ? Math.min(0.15, (consecutiveFails - 1) * 0.05) : 0;
-  const slopeFactor = grade > 0.01 ? Math.max(0.82, 1 - grade * 2.2) : 1.0;
-  return baseWorldSpeedMs * multiplier * slopeFactor * (1 - ddaDiscount);
+export function calibrateRequiredSpeed(baseWorldSpeedMs, multiplier, consecutiveFails = 0, grade = 0) {
+  if (consecutiveFails >= ASSIST_AFTER_FAILS) return 0;
+  const ddaDiscount = Math.min(0.24, consecutiveFails * 0.08);
+  return baseWorldSpeedMs * multiplier * gradeSpeedFactor(grade) * (1 - ddaDiscount);
 }
 
 export class ParkourEngine {
-  constructor(hazards = [], { baseWorldSpeedMs = 18.2 } = {}) {
+  constructor(hazards = [], { baseWorldSpeedMs = CRUISE_WORLD_SPEED } = {}) {
     this.baseWorldSpeedMs = baseWorldSpeedMs;
     this.setHazards(hazards);
   }
@@ -93,6 +101,8 @@ export class ParkourEngine {
     this.highTrackEndM = 0;
 
     this.inMud = false;
+    this.mudSpeed = 0;
+    this.mudHazardId = null;
     this.mudStuckSec = 0;
     this.activeCollapse = null;
 
@@ -155,8 +165,9 @@ export class ParkourEngine {
     this.failedHazard = hazard;
     if (hazard) hazard.failedCount++;
     this.rewindFromM = currentDistM;
-    this.rewindToM = Math.max(0, (hazard ? hazard.startM : currentDistM) - 135);
+    this.rewindToM = Math.max(0, (hazard ? hazard.startM : currentDistM) - REWIND_RUNUP_M);
     this.inMud = false;
+    this.mudHazardId = null;
     this.mudStuckSec = 0;
     this.activeCollapse = null;
   }
@@ -349,12 +360,17 @@ export class ParkourEngine {
 
       if (h.type === 'mud' && !this.airborne) {
         if (distanceM >= h.startM && distanceM <= h.endM) {
+          if (this.mudHazardId !== h.id) {
+            this.mudHazardId = h.id; // first frame in this pit: keep entry momentum
+            this.mudSpeed = worldSpeedMs;
+          }
           this.inMud = true;
-          const drag = computeMudDragAccel(worldSpeedMs, h.severity || 3.4);
-          worldSpeedMs = Math.max(0.4, worldSpeedMs - drag * effDt);
-          if (worldSpeedMs < 4.0) {
+          this.mudSpeed = stepMudSpeed(this.mudSpeed, worldSpeedMs, h.severity || 3.4, effDt);
+          worldSpeedMs = Math.max(0.4, this.mudSpeed);
+          const reqSpeed = calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.0, h.failedCount, grade);
+          if (worldSpeedMs < reqSpeed * MUD_STUCK_RATIO) {
             this.mudStuckSec += effDt;
-            if (this.mudStuckSec >= 1.4) {
+            if (this.mudStuckSec >= MUD_STUCK_SEC) {
               this._triggerFail('stuck_in_mud', h, distanceM);
               events.push({ type: 'fail', reason: 'stuck_in_mud', hazard: h });
               return {
