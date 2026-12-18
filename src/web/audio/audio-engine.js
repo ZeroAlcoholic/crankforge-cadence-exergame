@@ -1,0 +1,278 @@
+/**
+ * Adaptive Synthwave & Quantized Audio Engine powered by Tone.js (Roadmap v3.1 D13).
+ *
+ * Bug-hardened for commercial reliability:
+ *  - Strict monotonic wall-clock scheduler (_safeTime) prevents Tone.js
+ *    "Start time must be strictly greater than previous start time" exceptions
+ *    when Fever/Victory magnet collects multiple prisms on the same 60Hz frame.
+ *  - True wall-clock 1/8-note quantization using current BPM phase (fixes Transport-vs-AudioContext offset).
+ */
+
+import * as Tone from 'tone';
+
+const PENTATONIC = ['D4', 'F4', 'G4', 'A4', 'C5', 'D5', 'F5', 'A5'];
+const BASS_SEQ = [
+  'D2', 'D2', 'D2', 'F2', 'D2', 'D2', 'C2', 'D2',
+  'Bb1', 'Bb1', 'Bb1', 'C2', 'G1', 'G1', 'A1', 'C2',
+];
+const ARP_SEQ = ['D4', 'A4', 'F5', 'A4', 'C5', 'G4', 'F4', 'A4'];
+
+export class AudioEngine {
+  constructor({ onBeat } = {}) {
+    this.onBeat = onBeat || (() => {});
+    this.initialized = false;
+    this.muted = false;
+    this.running = false;
+
+    this.targetBpm = 136;
+    this.intensity = 0.3;
+    this.feverActive = false;
+    this.oasisActive = false;
+    this._stepIdx = 0;
+    this._pluckIdx = 0;
+
+    // Monotonic timestamp guards per synth voice
+    this._lastVoiceTime = {
+      arp: 0,
+      sfx: 0,
+      pad: 0,
+      kick: 0,
+    };
+    this._lastPluckWall = 0;
+    this._lastPrismWall = 0;
+    this._lastStepAudioTime = 0;
+  }
+
+  /**
+   * Guarantee strictly increasing AudioContext scheduling time per synth channel.
+   */
+  _safeTime(channel, desiredTime) {
+    const now = Tone.now();
+    const minNext = Math.max(now + 0.008, (this._lastVoiceTime[channel] || 0) + 0.015);
+    const t = Math.max(minNext, desiredTime || minNext);
+    this._lastVoiceTime[channel] = t;
+    return t;
+  }
+
+  async init() {
+    if (this.initialized) {
+      if (Tone.getContext().state !== 'running') {
+        await Tone.start();
+      }
+      return;
+    }
+
+    await Tone.start();
+    Tone.getDestination().volume.value = -6;
+
+    this.limiter = new Tone.Limiter(-2).toDestination();
+    this.masterFilter = new Tone.Filter({
+      type: 'lowpass',
+      frequency: 4400,
+      rolloff: -12,
+    }).connect(this.limiter);
+
+    this.reverb = new Tone.Reverb({ decay: 1.8, wet: 0.22 }).connect(this.masterFilter);
+    this.delay = new Tone.FeedbackDelay({
+      delayTime: '8n',
+      feedback: 0.2,
+      wet: 0.18,
+    }).connect(this.reverb);
+
+    // Stem 1: Punchy Kick
+    this.kick = new Tone.MembraneSynth({
+      pitchDecay: 0.045,
+      octaves: 5,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.002, decay: 0.24, sustain: 0.0, release: 0.12 },
+      volume: -3,
+    }).connect(this.limiter);
+
+    // Stem 2: Driving Analog Bass
+    this.bass = new Tone.MonoSynth({
+      oscillator: { type: 'sawtooth' },
+      filter: { Q: 2.2, type: 'lowpass', rolloff: -12 },
+      envelope: { attack: 0.008, decay: 0.14, sustain: 0.25, release: 0.12 },
+      filterEnvelope: {
+        attack: 0.01,
+        decay: 0.12,
+        sustain: 0.2,
+        release: 0.1,
+        baseFrequency: 180,
+        octaves: 2.6,
+      },
+      volume: -10,
+    }).connect(this.masterFilter);
+
+    // Stem 3: Crisp Hi-Hat
+    this.hatFilter = new Tone.Filter({ type: 'highpass', frequency: 6500 }).connect(this.masterFilter);
+    this.hat = new Tone.NoiseSynth({
+      noise: { type: 'white' },
+      envelope: { attack: 0.001, decay: 0.045, sustain: 0 },
+      volume: -18,
+    }).connect(this.hatFilter);
+
+    // Stem 4: Fever Arpeggio
+    this.arpSynth = new Tone.PolySynth(Tone.Synth, {
+      maxPolyphony: 6,
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.01, decay: 0.22, sustain: 0.1, release: 0.42 },
+      volume: -11,
+    }).connect(this.delay);
+
+    // Dedicated SFX chime synth (isolated from Arp so prism magnet bursts never collide with music!)
+    this.sfxSynth = new Tone.PolySynth(Tone.Synth, {
+      maxPolyphony: 6,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.005, decay: 0.16, sustain: 0.05, release: 0.35 },
+      volume: -9,
+    }).connect(this.delay);
+
+    // Warm Pad Synth (Oasis / Sprint Telegraph)
+    this.padSynth = new Tone.PolySynth(Tone.Synth, {
+      maxPolyphony: 4,
+      oscillator: { type: 'sine' },
+      envelope: { attack: 0.25, decay: 0.5, sustain: 0.5, release: 1.2 },
+      volume: -14,
+    }).connect(this.reverb);
+
+    const transport = Tone.getTransport();
+    transport.bpm.value = this.targetBpm;
+
+    this.seqEventId = transport.scheduleRepeat((time) => {
+      this._lastStepAudioTime = time;
+      const step = this._stepIdx % 16;
+      this._stepIdx++;
+
+      if (step % 2 === 0) {
+        const beatIdx = step / 2;
+        if (!this.oasisActive && this.intensity > 0.08) {
+          this.kick.triggerAttackRelease('C1', '8n', Math.max(time, this._lastVoiceTime.kick + 0.01));
+          this._lastVoiceTime.kick = Math.max(time, this._lastVoiceTime.kick + 0.01);
+        }
+        Tone.getDraw().schedule(() => {
+          this.onBeat(beatIdx);
+        }, time);
+      }
+
+      if (!this.oasisActive && step % 2 === 1 && this.intensity > 0.35) {
+        this.hat.triggerAttackRelease('32n', time, 0.35 + this.intensity * 0.5);
+      }
+
+      if (!this.oasisActive && this.intensity > 0.18) {
+        const note = BASS_SEQ[step];
+        const vel = step % 2 === 0 ? 0.85 : 0.55;
+        this.bass.triggerAttackRelease(note, '16n', time, vel);
+      }
+
+      if (this.feverActive && !this.oasisActive) {
+        const arpNote = ARP_SEQ[step % ARP_SEQ.length];
+        this.arpSynth.triggerAttackRelease(arpNote, '16n', time, 0.5);
+      }
+    }, '8n');
+
+    this.initialized = true;
+  }
+
+  start() {
+    if (!this.initialized || this.running) return;
+    this._stepIdx = 0;
+    this._lastStepAudioTime = Tone.now();
+    Tone.getTransport().start('+0.05');
+    this.running = true;
+  }
+
+  stop() {
+    if (!this.initialized || !this.running) return;
+    Tone.getTransport().stop();
+    this.running = false;
+  }
+
+  setMuted(muted) {
+    this.muted = muted;
+    if (this.initialized) {
+      Tone.getDestination().mute = muted;
+    }
+  }
+
+  updateState({ bpm, intensity, steadiness, fever, oasis }) {
+    if (!this.initialized) return;
+    const clampedBpm = Math.max(96, Math.min(164, bpm));
+    if (Math.abs(clampedBpm - this.targetBpm) > 0.5) {
+      this.targetBpm = clampedBpm;
+      Tone.getTransport().bpm.rampTo(clampedBpm, 0.8);
+    }
+    this.intensity = intensity;
+    this.feverActive = fever;
+    this.oasisActive = oasis;
+
+    const targetFreq = oasis
+      ? 1400
+      : 1200 + Math.min(1, intensity * 0.65 + steadiness * 0.45) * 6800;
+    this.masterFilter.frequency.rampTo(targetFreq, 0.25);
+  }
+
+  /**
+   * True wall-clock 1/8-note quantized crank pluck (fixes Transport-vs-AudioContext clock bug).
+   */
+  triggerCrankPulse(u = 1.0) {
+    if (!this.initialized || !this.running || this.muted) return;
+    const now = Tone.now();
+    if (now - this._lastPluckWall < 0.24) return;
+    this._lastPluckWall = now;
+
+    const eighthSec = 30 / Math.max(60, this.targetBpm);
+    const sinceLastStep = Math.max(0, now - this._lastStepAudioTime);
+    const rem = eighthSec - (sinceLastStep % eighthSec);
+    const quantizedWallTime = now + (rem < 0.02 ? eighthSec : rem);
+
+    const baseIdx = Math.min(
+      PENTATONIC.length - 1,
+      Math.max(0, Math.floor(u * 4) + (this._pluckIdx % 3))
+    );
+    this._pluckIdx++;
+    const t = this._safeTime('sfx', quantizedWallTime);
+    this.sfxSynth.triggerAttackRelease(PENTATONIC[baseIdx], '16n', t, 0.28);
+  }
+
+  playPrismCollect(comboTier = 1, isGold = false) {
+    if (!this.initialized || this.muted) return;
+    const now = Tone.now();
+    // Throttle magnet multi-collects on the same frame (45ms min spacing)
+    if (now - this._lastPrismWall < 0.045) return;
+    this._lastPrismWall = now;
+
+    const idx = Math.min(PENTATONIC.length - 1, Math.max(0, comboTier + (isGold ? 3 : 1)));
+    const t = this._safeTime('sfx', now + 0.008);
+    this.sfxSynth.triggerAttackRelease(PENTATONIC[idx], '16n', t, isGold ? 0.6 : 0.45);
+  }
+
+  playBarrierSmash() {
+    if (!this.initialized || this.muted) return;
+    const tKick = this._safeTime('kick', Tone.now() + 0.008);
+    const tSfx = this._safeTime('sfx', Tone.now() + 0.02);
+    this.kick.triggerAttackRelease('G0', '4n', tKick, 1.0);
+    this.sfxSynth.triggerAttackRelease(['D4', 'A4', 'D5', 'F5'], '8n', tSfx, 0.72);
+  }
+
+  playSprintWarning() {
+    if (!this.initialized || this.muted) return;
+    const t = this._safeTime('pad', Tone.now() + 0.01);
+    this.padSynth.triggerAttackRelease(['D3', 'A3', 'E4'], '2n', t, 0.7);
+  }
+
+  playOasisEnter() {
+    if (!this.initialized || this.muted) return;
+    const t = this._safeTime('pad', Tone.now() + 0.01);
+    this.padSynth.triggerAttackRelease(['F3', 'A3', 'C4', 'E4'], '1n', t, 0.55);
+  }
+
+  playFeverTrigger() {
+    if (!this.initialized || this.muted) return;
+    const base = Tone.now() + 0.01;
+    ['D4', 'F4', 'A4', 'D5', 'F5'].forEach((n, i) => {
+      const t = this._safeTime('sfx', base + i * 0.055);
+      this.sfxSynth.triggerAttackRelease(n, '16n', t, 0.65);
+    });
+  }
+}

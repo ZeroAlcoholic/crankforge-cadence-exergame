@@ -1,0 +1,4 @@
+{
+  "_comment": "Drop any CC0 .glb model (e.g. from Kenney.nl / Quaternius / KayKit) into this folder and set its filename below to hot-swap the 3D mesh with zero code changes.",
+  "rider": null
+}

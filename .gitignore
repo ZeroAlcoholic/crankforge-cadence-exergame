@@ -1,0 +1,13 @@
+# Recorded raw sensor logs (large local captures; representative samples go to tests/fixtures/)
+data/recordings/*.jsonl
+data/recordings/*.json
+
+# OS / Editor / Node
+.DS_Store
+Thumbs.db
+node_modules/
+*.log
+.vscode/
+
+# Local scratch (project rule: all temp files go here)
+.tmp/

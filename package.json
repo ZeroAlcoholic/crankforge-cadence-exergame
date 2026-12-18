@@ -1,0 +1,14 @@
+{
+  "name": "crankforge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CRANKFORGE: Slipstream — Commercial-grade cadence exergame for Bryton DA1605 (Web Bluetooth + Canvas 2.5D + Web Audio)",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "node scripts/dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

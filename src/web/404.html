@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <title>CRANKFORGE — 轉往遊戲頁</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    // GitHub Pages serves this file for every unknown path, including the bare site root
+    // (the project deliberately has no index.html). Resolve the game page relative to the
+    // first path segment so the redirect works under the /<repo>/ project-site prefix.
+    (function () {
+      var seg = location.pathname.split('/').filter(Boolean)[0];
+      var base = seg && location.hostname.endsWith('github.io') ? '/' + seg + '/' : '/';
+      location.replace(base + 'crankforge-grand-tour.html');
+    })();
+  </script>
+</head>
+<body>
+  <p>正在轉往 <a href="crankforge-grand-tour.html">CRANKFORGE Grand Tour</a>…</p>
+</body>
+</html>

@@ -1,0 +1,976 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>CRANKFORGE: Grand Tour 3D — 4 大實景關卡巡迴賽</title>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/",
+      "tone": "https://esm.sh/tone@15.0.4"
+    }
+  }
+  </script>
+
+  <style>
+    :root {
+      --glass: rgba(10, 16, 28, 0.72);
+      --border: rgba(255, 255, 255, 0.2);
+      --accent: #38bdf8;
+      --gold: #fbbf24;
+      --red: #f43f5e;
+      --green: #34d399;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0b1120;
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    #viewport { position: fixed; inset: 0; width: 100%; height: 100%; }
+
+    #speedLines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 8;
+      opacity: 0;
+      background: radial-gradient(circle at center, transparent 54%, rgba(56, 232, 255, 0.22) 84%, rgba(251, 191, 36, 0.42) 100%);
+      transition: opacity 0.2s ease;
+    }
+    #speedLines.on { opacity: 1; }
+
+    .toolbar {
+      position: fixed;
+      left: 14px;
+      top: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 30;
+    }
+    .icon-btn {
+      background: var(--glass);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .icon-btn:hover { border-color: var(--accent); }
+
+    /* HUD */
+    #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 10; }
+    #hud.visible { display: block; }
+
+    .top-center {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(580px, 66vw);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .lap-strip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(10, 16, 28, 0.78);
+      border: 1px solid var(--border);
+    }
+    .lap-strip .lap-tag { color: var(--gold); }
+    .lap-strip .stage-tag { color: var(--accent); }
+    .cue-pill {
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: var(--glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      font-size: clamp(12px, 2.1vw, 16px);
+      font-weight: 800;
+      text-align: center;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+    .cue-pill.telegraph {
+      background: rgba(225, 29, 72, 0.92);
+      border-color: #fde047;
+      box-shadow: 0 0 24px rgba(244, 63, 94, 0.65);
+    }
+    .parkour-bar-wrap {
+      width: 100%;
+      background: rgba(10, 16, 28, 0.88);
+      border: 1.5px solid #f43f5e;
+      border-radius: 12px;
+      padding: 6px 12px;
+      display: none;
+      box-shadow: 0 0 20px rgba(244, 63, 94, 0.4);
+    }
+    .parkour-bar-wrap.show { display: block; }
+    .parkour-bar-wrap.ready {
+      border-color: #34d399;
+      box-shadow: 0 0 22px rgba(52, 211, 153, 0.55);
+    }
+    .parkour-bar-wrap.high-ready {
+      border-color: #fbbf24;
+      box-shadow: 0 0 26px rgba(251, 191, 36, 0.7);
+    }
+    .pk-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 900; margin-bottom: 4px; }
+    .pk-track { height: 9px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .pk-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f43f5e, #fbbf24, #34d399); transition: width 0.08s; }
+    #failFlash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 9;
+      opacity: 0;
+      background: radial-gradient(circle at center, transparent 40%, rgba(225, 29, 72, 0.55) 100%);
+      transition: opacity 0.18s;
+    }
+    #failFlash.on { opacity: 1; }
+    #rewindFx {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 12;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(14, 165, 233, 0.14) 0px,
+        rgba(14, 165, 233, 0.14) 2px,
+        rgba(0, 0, 0, 0.22) 2px,
+        rgba(0, 0, 0, 0.22) 5px
+      );
+      transition: opacity 0.15s;
+    }
+    #rewindFx.on { opacity: 1; }
+    .rewind-pill {
+      padding: 10px 24px;
+      border-radius: 999px;
+      background: rgba(10, 16, 28, 0.88);
+      border: 2px solid #38bdf8;
+      color: #e0f2fe;
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      box-shadow: 0 0 32px rgba(56, 189, 248, 0.55);
+    }
+    .state-banner {
+      display: none;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .state-banner.high { display: inline-block; background: rgba(251, 191, 36, 0.9); color: #0b1120; }
+    .state-banner.mud { display: inline-block; background: rgba(146, 64, 14, 0.92); color: #fef3c7; border: 1px solid #fbbf24; }
+    .route-bar {
+      width: 100%; height: 7px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      overflow: hidden;
+    }
+    .route-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #34d399, #fbbf24, #38bdf8, #f43f5e); }
+    .route-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+    }
+
+    .top-right {
+      position: absolute;
+      top: 10px;
+      right: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .rank-card {
+      background: var(--glass);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 6px 14px;
+      text-align: right;
+    }
+    .rank-val { font-size: clamp(22px, 3.8vw, 32px); font-weight: 900; color: var(--gold); line-height: 1; }
+    .rank-sub { font-size: 11px; font-weight: 700; color: var(--muted); }
+    .score-line { font-size: 13px; font-weight: 900; color: #f8fafc; margin-top: 2px; }
+
+    .fever-badge {
+      padding: 5px 12px;
+      border-radius: 12px;
+      background: var(--glass);
+      border: 1px solid var(--border);
+      min-width: 136px;
+      text-align: right;
+    }
+    .fever-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 900; }
+    .fever-tier { color: var(--gold); }
+    .fever-bar { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.16); margin-top: 4px; overflow: hidden; }
+    .fever-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #34d399, #fbbf24, #f43f5e); transition: width 0.12s; }
+
+    .draft-box {
+      padding: 5px 12px;
+      border-radius: 12px;
+      background: rgba(14, 165, 233, 0.88);
+      border: 1px solid #bae6fd;
+      min-width: 136px;
+      font-size: 11px;
+      font-weight: 800;
+      display: none;
+    }
+    .draft-box.on { display: block; }
+    .draft-bar { height: 5px; border-radius: 999px; background: rgba(0,0,0,0.3); margin-top: 3px; overflow: hidden; }
+    .draft-fill { height: 100%; width: 0%; background: #fde047; }
+
+    .bottom-left {
+      position: absolute;
+      left: 16px;
+      bottom: 14px;
+      background: var(--glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 16px;
+      min-width: 245px;
+    }
+    .speed-row { display: flex; align-items: baseline; gap: 6px; }
+    .speed-val { font-size: clamp(36px, 6.2vw, 52px); font-weight: 900; line-height: 1; }
+    .speed-unit { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .cadence-zone-row {
+      margin-top: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .cadence-zone-row.in-zone {
+      background: rgba(52, 211, 153, 0.24);
+      border: 1px solid rgba(52, 211, 153, 0.65);
+      color: #a7f3d0;
+    }
+    .stats-row { margin-top: 6px; display: flex; gap: 12px; font-size: 12px; font-weight: 800; color: var(--muted); }
+    .stats-row strong { color: var(--text); }
+    .nitro-wrap { margin-top: 7px; }
+    .nitro-label { display: flex; justify-content: space-between; font-size: 10px; font-weight: 800; color: var(--gold); margin-bottom: 3px; }
+    .nitro-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .nitro-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f43f5e); transition: width 0.1s; }
+
+    .bottom-right {
+      position: absolute;
+      right: 16px;
+      bottom: 14px;
+      background: var(--glass);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 14px;
+      text-align: right;
+      pointer-events: auto;
+    }
+    .grade-val { font-size: 20px; font-weight: 900; }
+    .grade-up { color: #fb7185; }
+    .grade-down { color: #34d399; }
+    .grade-flat { color: #cbd5e1; }
+    .gear-advisory { font-size: 13px; font-weight: 800; color: var(--gold); margin-top: 4px; }
+    .ble-health-pill {
+      margin-top: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: var(--green);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ble-health-pill.warn { color: var(--gold); border-color: rgba(251,191,36,0.5); }
+    .ble-health-pill.err { color: var(--red); border-color: rgba(244,63,94,0.6); }
+    .fps-pill { font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+    #demoBar {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      background: var(--glass);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 12px;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      z-index: 25;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    #demoBar.show { display: flex; }
+
+    #toast {
+      position: fixed;
+      left: 50%;
+      top: 118px;
+      transform: translateX(-50%) translateY(-10px);
+      background: rgba(10, 16, 28, 0.92);
+      border: 1px solid var(--gold);
+      color: #fff;
+      padding: 9px 18px;
+      border-radius: 12px;
+      font-weight: 800;
+      font-size: 14px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 35;
+      text-align: center;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Overlays */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at center, rgba(10, 16, 28, 0.28), rgba(8, 12, 22, 0.8));
+      backdrop-filter: blur(4px);
+      z-index: 20;
+      padding: 16px;
+      overflow-y: auto;
+    }
+    .overlay.visible { display: flex; }
+    .card {
+      width: min(740px, 100%);
+      background: rgba(12, 18, 32, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 22px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      text-align: center;
+    }
+    .card h1 {
+      margin: 0 0 6px;
+      font-size: clamp(22px, 4.4vw, 32px);
+      font-weight: 900;
+      background: linear-gradient(90deg, #fde047, #38bdf8, #f43f5e);
+      -webkit-background-clip: text;
+      color: transparent;
+    }
+    .sub { color: var(--muted); font-size: 13px; margin: 0 0 10px; line-height: 1.5; }
+    .profile-pill {
+      display: inline-flex;
+      gap: 14px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 999px;
+      padding: 5px 14px;
+      margin-bottom: 12px;
+    }
+
+    /* 4-Stage Real-Asset Selector Grid */
+    .stage-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 9px;
+      margin-bottom: 14px;
+      text-align: left;
+    }
+    .stage-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 10px 12px;
+      color: var(--text);
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .stage-btn:hover { background: rgba(255,255,255,0.12); }
+    .stage-btn.active {
+      border-color: var(--gold);
+      background: rgba(251, 191, 36, 0.17);
+      box-shadow: 0 0 18px rgba(251, 191, 36, 0.25);
+    }
+    .stage-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+    .stage-name { font-size: 13px; font-weight: 900; }
+    .stage-diff { font-size: 11px; color: var(--gold); font-weight: 800; }
+    .stage-desc { font-size: 11px; color: var(--muted); line-height: 1.35; }
+    .stage-rec { margin-top: 5px; font-size: 11px; font-weight: 800; color: var(--green); }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    .btn { border: 0; border-radius: 13px; padding: 11px 18px; font-size: 14px; font-weight: 800; cursor: pointer; }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff; box-shadow: 0 10px 26px rgba(14, 165, 233, 0.42); }
+    .btn-gold { background: linear-gradient(135deg, #f59e0b, #ea580c); color: #fff; }
+    .btn-ghost { background: rgba(255, 255, 255, 0.1); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.18); }
+
+    .crank-dots { display: flex; gap: 14px; justify-content: center; margin: 16px 0; }
+    .dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--accent); background: rgba(56, 189, 248, 0.15); }
+    .dot.filled { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 16px var(--gold); }
+
+    .grade-hero { display: flex; align-items: center; justify-content: center; gap: 14px; margin-bottom: 10px; }
+    .grade-badge {
+      width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center;
+      font-size: 34px; font-weight: 900;
+      background: linear-gradient(135deg, #fbbf24, #f97316); color: #0b1120;
+    }
+    .pb-pill {
+      display: none; padding: 3px 10px; border-radius: 999px;
+      background: rgba(52, 211, 153, 0.25); border: 1px solid var(--green);
+      color: #a7f3d0; font-size: 12px; font-weight: 800;
+    }
+    .pb-pill.show { display: inline-block; }
+
+    .summary-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
+    .s-box { background: rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 8px 6px; }
+    .s-box .k { font-size: 11px; color: var(--muted); }
+    .s-box .v { font-size: 16px; font-weight: 900; margin-top: 2px; }
+    #sparkCanvas { width: 100%; height: 76px; background: rgba(2, 6, 23, 0.65); border-radius: 12px; margin: 6px 0 8px; }
+    .unlock-box { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; text-align: left; }
+    .unlock-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; margin-bottom: 5px; }
+    .unlock-bar { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }
+    .unlock-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #fbbf24); }
+    .cr10-row { display: flex; gap: 4px; justify-content: center; flex-wrap: wrap; margin: 6px 0 10px; }
+    .cr10-btn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.08); color: var(--text); font-weight: 800; cursor: pointer; }
+    .cr10-btn.selected { background: var(--gold); color: #0f172a; border-color: var(--gold); }
+    .again-row { display: flex; gap: 8px; justify-content: center; align-items: center; margin-bottom: 12px; font-size: 12px; font-weight: 700; }
+
+    @media (max-width: 620px) {
+      .stage-grid { grid-template-columns: 1fr; }
+      .summary-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+  </style>
+</head>
+<body>
+  <div id="viewport"></div>
+  <div id="speedLines"></div>
+  <div id="failFlash"></div>
+  <div id="rewindFx"><div class="rewind-pill">⏪ REWINDING TO CHECKPOINT...</div></div>
+
+  <div class="toolbar">
+    <button class="icon-btn" id="btnMute">🔊 音效開</button>
+    <button class="icon-btn" id="btnBloom">✨ 光影高畫質</button>
+    <a class="icon-btn" href="./da1605-ble-recorder.html" target="_blank">📡 BLE 驗證</a>
+    <button class="icon-btn" id="btnBackTitle" style="display:none">🏠 選關卡</button>
+  </div>
+
+  <!-- Live Racing HUD -->
+  <div id="hud">
+    <div class="top-center">
+      <div class="lap-strip">
+        <span class="lap-tag" id="hudLap">LAP 1/2</span>
+        <span class="stage-tag" id="hudStage">🌲 阿爾卑斯松林環道</span>
+        <span class="state-banner" id="hudStateBanner"></span>
+      </div>
+      <div class="cue-pill" id="hudCue">準備發車</div>
+      <div class="parkour-bar-wrap" id="parkourWrap">
+        <div class="pk-head">
+          <span id="pkName">🌉 斷橋飛躍</span>
+          <span id="pkStatus">距離 120m · 加速達標！</span>
+        </div>
+        <div class="pk-track"><div class="pk-fill" id="pkFill"></div></div>
+      </div>
+      <div class="route-bar"><div class="route-fill" id="hudProgress"></div></div>
+      <div class="route-meta">
+        <span id="hudSeg">賽段</span>
+        <span id="hudDist">0.00 / 4.80 km</span>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <div class="rank-card">
+        <div class="rank-val" id="hudRank">#6</div>
+        <div class="rank-sub" id="hudAhead">前方對手 68m</div>
+        <div class="score-line" id="hudScore">0 PTS</div>
+      </div>
+      <div class="fever-badge">
+        <div class="fever-head">
+          <span>FEVER</span>
+          <span class="fever-tier" id="hudFeverTier">1×</span>
+        </div>
+        <div class="fever-bar"><div class="fever-fill" id="hudFeverFill"></div></div>
+      </div>
+      <div class="draft-box" id="hudDraftBox">
+        <div>💨 尾流彈射充能中</div>
+        <div class="draft-bar"><div class="draft-fill" id="hudDraftFill"></div></div>
+      </div>
+    </div>
+
+    <div class="bottom-left">
+      <div class="speed-row">
+        <span class="speed-val" id="hudKmh">0</span>
+        <span class="speed-unit">km/h</span>
+      </div>
+      <div class="cadence-zone-row" id="hudZoneRow">
+        <span id="hudRpm">0 RPM</span>
+        <span id="hudTargetBand">目標 65–83</span>
+      </div>
+      <div class="stats-row">
+        <span><strong id="hudWatts">0</strong> W</span>
+        <span>基準 <strong id="hudBase">74</strong> RPM</span>
+      </div>
+      <div class="nitro-wrap">
+        <div class="nitro-label"><span>🚀 NITRO OVERDRIVE</span><span id="hudNitroPct">0%</span></div>
+        <div class="nitro-bar"><div class="nitro-fill" id="hudNitroFill"></div></div>
+      </div>
+    </div>
+
+    <div class="bottom-right">
+      <div class="grade-val grade-flat" id="hudGrade">0.0%</div>
+      <div class="gear-advisory" id="hudGearRec">建議阻力 3–4 段</div>
+      <div>
+        <div class="ble-health-pill" id="hudBleHealth">📡 等待感測器</div>
+        <button class="icon-btn" id="btnReconnectBle" style="display:none;margin-left:4px;padding:3px 8px;font-size:11px">🔄 手動重連</button>
+      </div>
+      <div class="fps-pill" id="hudFps">60 FPS</div>
+    </div>
+  </div>
+
+  <div id="demoBar">
+    <span>模擬 RPM</span>
+    <input id="simSlider" type="range" min="0" max="140" value="76" />
+    <span id="simVal">76</span>
+    <button class="icon-btn" id="btnSimSlow" style="padding:3px 7px;font-size:11px">🐢 慢速(35)</button>
+    <button class="icon-btn" id="btnSimCruise" style="padding:3px 7px;font-size:11px">🚴 巡航(76)</button>
+    <button class="icon-btn" id="btnSimSprint" style="padding:3px 7px;font-size:11px">🔥 衝刺(118)</button>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Loading Overlay -->
+  <div class="overlay visible" id="ovLoading">
+    <div class="card">
+      <h1>CRANKFORGE: GRAND TOUR</h1>
+      <p class="sub" id="loadingText">正在載入 2K HDRI、寫實法拉利超跑與 4 大實景關卡素材...</p>
+    </div>
+  </div>
+
+  <!-- Stage Select & Title Overlay -->
+  <div class="overlay" id="ovTitle">
+    <div class="card">
+      <h1>CRANKFORGE: GRAND TOUR</h1>
+      <p class="sub">4 大真實 2K HDRI 實景關卡・寫實超跑 PBR 光影・尾流彈射 × 踏頻門 × REHIT × Boss 對決</p>
+
+      <div class="profile-pill" id="titleProfile">
+        <span>累計 0.0 km</span>
+        <span>基準 74 RPM</span>
+        <span>最高 0 PTS</span>
+      </div>
+
+      <div class="stage-grid" id="stageGrid"></div>
+
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btnBle">📡 連接 Bryton DA1605</button>
+        <button class="btn btn-ghost" id="btnBleAll">🔍 全部藍牙裝置</button>
+      </div>
+      <div class="btn-row" style="margin-top:10px">
+        <button class="btn btn-gold" id="btnDemo">⌨️ 鍵盤／滑桿立即試玩本關</button>
+        <label class="btn btn-ghost" style="display:inline-flex;align-items:center">
+          📂 回放 .jsonl
+          <input type="file" id="fileReplay" accept=".jsonl,.txt" style="display:none" />
+        </label>
+      </div>
+      <p class="sub" id="titleStatus" style="margin-top:10px;margin-bottom:0"></p>
+    </div>
+  </div>
+
+  <!-- Ready Overlay -->
+  <div class="overlay" id="ovReady">
+    <div class="card">
+      <h1>已連上 Bryton DA1605</h1>
+      <p class="sub">向前踩踏 <strong>3 圈</strong> 立即發車！（全程零觸控）</p>
+      <div class="crank-dots">
+        <div class="dot" id="dot1"></div>
+        <div class="dot" id="dot2"></div>
+        <div class="dot" id="dot3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Auto-Pause Overlay -->
+  <div class="overlay" id="ovPaused">
+    <div class="card">
+      <h1>⏸️ 已自動暫停</h1>
+      <p class="sub">偵測到停踩超過 6 秒。重新踩踏即可無縫恢復騎乘！</p>
+    </div>
+  </div>
+
+  <!-- Commercial Summary Card -->
+  <div class="overlay" id="ovSummary">
+    <div class="card">
+      <div class="grade-hero">
+        <div class="grade-badge" id="sumGrade">A</div>
+        <div style="text-align:left">
+          <div style="font-size:20px;font-weight:900" id="sumHeadline">🏁 完賽！第 1 名</div>
+          <div style="font-size:12px;color:var(--muted)" id="sumSubline">Stage 1</div>
+          <span class="pb-pill" id="sumPb">🎉 刷新個人最高分 PB！</span>
+        </div>
+      </div>
+
+      <div class="summary-grid">
+        <div class="s-box"><div class="k">總得分</div><div class="v" id="sumScore">0</div></div>
+        <div class="s-box"><div class="k">極速 / 超車</div><div class="v" id="sumSpeed">0 / 0</div></div>
+        <div class="s-box"><div class="k">完美踏頻門</div><div class="v" id="sumGates">0</div></div>
+        <div class="s-box"><div class="k">20s 衝刺均轉</div><div class="v" id="sumSprint">--</div></div>
+      </div>
+
+      <canvas id="sparkCanvas" width="560" height="76"></canvas>
+
+      <div class="unlock-box">
+        <div class="unlock-head">
+          <span id="sumUnlockTitle">下一解鎖</span>
+          <span id="sumUnlockRemain">還差 0 km</span>
+        </div>
+        <div class="unlock-bar"><div class="unlock-fill" id="sumUnlockFill" style="width:0%"></div></div>
+      </div>
+
+      <div style="font-size:12px;color:var(--muted)">體感強度評分（Borg CR10：0 輕鬆 → 10 極限）</div>
+      <div class="cr10-row" id="cr10Row"></div>
+
+      <div class="again-row">
+        <span>明天還想再騎嗎？</span>
+        <button class="icon-btn" id="btnAgainYes">🔥 想騎！</button>
+        <button class="icon-btn" id="btnAgainNo">🙂 還好</button>
+        <button class="icon-btn" id="btnExportJson">💾 匯出紀錄</button>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-gold" id="btnNextStage">➡️ 挑戰下一關</button>
+        <button class="btn btn-primary" id="btnRestart">🔁 重騎本關</button>
+        <button class="btn btn-ghost" id="btnSummaryHome">🏠 回關卡選單</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { GrandTourGame } from './game/race-game.js';
+
+    const $ = (id) => document.getElementById(id);
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
+          await navigator.wakeLock.request('screen');
+        }
+      } catch {}
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && game.phase === 'playing') requestWakeLock();
+    });
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function drawSparkline(canvas, data) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!data.length) return;
+      const maxRpm = Math.max(115, ...data.map((d) => d.rpm));
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      data.forEach((d, i) => {
+        const x = (i / Math.max(1, data.length - 1)) * w;
+        const y = h - 8 - (d.rpm / maxRpm) * (h - 16);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+    }
+
+    const ui = {
+      viewport: $('viewport'),
+      onLoadingText(msg) { $('loadingText').textContent = msg; },
+      onStagesReady(stages, activeId, profile) {
+        $('titleProfile').innerHTML =
+          `<span>累計 ${(profile.totalKm || 0).toFixed(1)} km</span>` +
+          `<span>基準 ${profile.rpmBase || 74} RPM</span>` +
+          `<span>最高 ${(profile.bestScore || 0).toLocaleString()} PTS</span>`;
+
+        const grid = $('stageGrid');
+        grid.innerHTML = '';
+        for (const s of stages) {
+          const rec = profile.stageRecords?.[s.id];
+          const btn = document.createElement('button');
+          btn.className = 'stage-btn' + (s.id === activeId ? ' active' : '');
+          btn.innerHTML =
+            `<div class="stage-top"><span class="stage-name">${s.name}</span><span class="stage-diff">${s.difficulty}</span></div>` +
+            `<div class="stage-desc">${s.subtitle}</div>` +
+            `<div class="stage-rec">${rec ? `🏆 最佳 ${rec.bestGrade} · ${rec.bestScore.toLocaleString()} PTS（通關 ${rec.clears} 次）` : '🆕 尚未挑戰 — 點擊預覽 3D 實景'}</div>`;
+          btn.addEventListener('click', () => game.selectStage(s.id));
+          grid.appendChild(btn);
+        }
+      },
+      onSensorStatus(st) {
+        $('titleStatus').textContent = st.detail ? `${st.label} — ${st.detail}` : (st.label || '');
+      },
+      onPhaseChange(phase) {
+        $('ovLoading').classList.toggle('visible', phase === 'loading');
+        $('ovTitle').classList.toggle('visible', phase === 'title');
+        $('ovReady').classList.toggle('visible', phase === 'ready');
+        $('ovPaused').classList.toggle('visible', phase === 'paused');
+        $('ovSummary').classList.toggle('visible', phase === 'finished');
+        $('hud').classList.toggle('visible', phase === 'playing' || phase === 'paused');
+        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' ? 'inline-block' : 'none';
+        $('demoBar').classList.toggle('show', phase === 'playing' && game.adapter.mode === 'keyboard');
+        if (phase === 'playing') requestWakeLock();
+      },
+      onReadyCranks(n) {
+        $('dot1').classList.toggle('filled', n >= 1);
+        $('dot2').classList.toggle('filled', n >= 2);
+        $('dot3').classList.toggle('filled', n >= 3);
+      },
+      onHudTick(h) {
+        if (h.phase !== 'playing' && h.phase !== 'paused') return;
+        $('hudLap').textContent = `LAP ${h.lap}/${h.totalLaps}`;
+        $('hudStage').textContent = h.stageName;
+        $('hudCue').textContent = h.cueText;
+        $('hudCue').classList.toggle('telegraph', h.isTelegraph);
+        $('hudProgress').style.width = `${(h.progress * 100).toFixed(1)}%`;
+        $('hudSeg').textContent = h.segName;
+        $('hudDist').textContent = `${h.distKm.toFixed(2)} / ${h.totalKm.toFixed(2)} km`;
+
+        $('hudRank').textContent = `#${h.rank}`;
+        $('hudAhead').textContent = Number.isFinite(h.nearestAheadM)
+          ? `前方對手 ${Math.round(h.nearestAheadM)}m`
+          : '🏆 目前領先！';
+        $('hudScore').textContent = `${h.score.toLocaleString()} PTS`;
+
+        $('hudFeverTier').textContent = `${h.feverTier}×`;
+        $('hudFeverFill').style.width = `${Math.round(h.feverCharge * 100)}%`;
+
+        $('hudDraftBox').classList.toggle('on', h.drafting || h.draftCharge > 0.05);
+        $('hudDraftFill').style.width = `${Math.round(h.draftCharge * 100)}%`;
+
+        $('hudKmh').textContent = Math.round(h.kmh);
+        $('hudRpm').textContent = `${Math.round(h.rpmHud)} RPM`;
+        $('hudTargetBand').textContent = `目標 ${h.targetRpmLo}–${h.targetRpmHi}`;
+        $('hudZoneRow').classList.toggle('in-zone', h.inTargetBand);
+        $('hudWatts').textContent = h.watts;
+        $('hudBase').textContent = Math.round(h.rpmBase);
+
+        const nitroPct = Math.round(h.nitroRatio * 100);
+        $('hudNitroPct').textContent = h.nitroActive ? 'ACTIVE!' : `${nitroPct}%`;
+        $('hudNitroFill').style.width = `${nitroPct}%`;
+        $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
+
+        const gEl = $('hudGrade');
+        gEl.textContent = `${h.gradePct >= 0 ? '+' : ''}${h.gradePct.toFixed(1)}%`;
+        gEl.className = 'grade-val ' + (h.gradePct > 1.5 ? 'grade-up' : h.gradePct < -1.5 ? 'grade-down' : 'grade-flat');
+        $('hudGearRec').textContent = `建議阻力 ${h.gearRec}`;
+        $('hudFps').textContent = `${Math.round(h.fps)} FPS`;
+
+        // 5-second ahead Parkour Speed-Gate Telegraph Gauge!
+        const pkWrap = $('parkourWrap');
+        if (h.parkourTelegraph && h.parkourState === 'running') {
+          const tg = h.parkourTelegraph;
+          pkWrap.classList.add('show');
+          pkWrap.classList.toggle('ready', tg.isReady && !tg.isHighReady);
+          pkWrap.classList.toggle('high-ready', tg.isHighReady);
+          $('pkName').textContent = `${tg.hazard.name}（${Math.round(tg.distAheadM)}m）`;
+          $('pkStatus').textContent = tg.isHighReady
+            ? '🌟 高空捷徑速度達標！'
+            : tg.isReady
+            ? '✅ 突破速度達標！保持衝刺！'
+            : `🔥 還差 ${Math.max(1, Math.round((1 - tg.readyRatio) * 100))}% 速度！狂踩加速！`;
+          $('pkFill').style.width = `${Math.min(100, Math.round(tg.readyRatio * 100))}%`;
+        } else {
+          pkWrap.classList.remove('show', 'ready', 'high-ready');
+        }
+        $('failFlash').classList.toggle('on', h.parkourState === 'failing' || h.parkourInMud);
+        $('rewindFx').classList.toggle('on', h.parkourState === 'rewinding');
+        const sb = $('hudStateBanner');
+        if (h.parkourOnHighTrack) {
+          sb.className = 'state-banner high';
+          sb.textContent = '🌟 HIGH-TRACK SHORTCUT';
+        } else if (h.parkourInMud) {
+          sb.className = 'state-banner mud';
+          sb.textContent = '🟤 MUD DRAG — 狂踩脫困！';
+        } else {
+          sb.className = 'state-banner';
+          sb.textContent = '';
+        }
+
+        const bleEl = $('hudBleHealth');
+        const btnRec = $('btnReconnectBle');
+        if (h.mode === 'ble') {
+          const bh = h.bleHealth;
+          const batt = bh.batteryPct !== null ? ` · 🔋${bh.batteryPct}%` : '';
+          if (h.bleConnected) {
+            bleEl.className = 'ble-health-pill';
+            bleEl.textContent = `📡 BLE 穩定 ${bh.intervalMs ? bh.intervalMs + 'ms' : ''}${batt}`;
+            btnRec.style.display = 'none';
+          } else if (h.bleReconnecting) {
+            bleEl.className = 'ble-health-pill warn';
+            bleEl.textContent = `📡 自動重連中...${batt}`;
+            btnRec.style.display = 'none';
+          } else {
+            bleEl.className = 'ble-health-pill err';
+            bleEl.textContent = `📡 藍牙中斷`;
+            btnRec.style.display = 'inline-block';
+          }
+        } else {
+          bleEl.className = 'ble-health-pill';
+          bleEl.textContent = h.mode === 'keyboard' ? '⌨️ 模擬模式' : '📂 回放模式';
+          btnRec.style.display = 'none';
+        }
+      },
+      onRaceFinished(sum) {
+        $('sumGrade').textContent = sum.grade;
+        $('sumHeadline').textContent = `🏁 完賽！第 ${sum.rank} / ${sum.totalRacers} 名`;
+        $('sumSubline').textContent = `${sum.stageName} · 新基準 ${sum.nextRpmBase} RPM`;
+        $('sumPb').classList.toggle('show', sum.isNewPb);
+        $('sumScore').textContent = sum.score.toLocaleString();
+        $('sumSpeed').textContent = `${sum.maxSpeedKmh.toFixed(0)} / ${sum.overtakes}`;
+        $('sumGates').textContent = `${sum.gatesCleared} 道`;
+        $('sumSprint').textContent = sum.sprintRawAvg > 0 ? `${sum.sprintRawAvg.toFixed(1)} RPM` : '--';
+        $('btnNextStage').textContent = `➡️ 挑戰下一關：${sum.nextStageName}`;
+
+        $('sumUnlockTitle').textContent = `下一解鎖：${sum.unlock.nextTitle}`;
+        $('sumUnlockRemain').textContent = sum.unlock.remainingKm > 0 ? `還差 ${sum.unlock.remainingKm} km` : '已達成！';
+        $('sumUnlockFill').style.width = `${sum.unlock.pct}%`;
+        drawSparkline($('sparkCanvas'), sum.sparkline);
+
+        document.querySelectorAll('.cr10-btn').forEach((b) => b.classList.remove('selected'));
+        $('btnAgainYes').style.borderColor = '';
+        $('btnAgainNo').style.borderColor = '';
+        this.onPhaseChange('finished');
+      },
+      showToast,
+    };
+
+    const game = new GrandTourGame(ui);
+    game.init();
+
+    const cr10Row = $('cr10Row');
+    for (let i = 0; i <= 10; i++) {
+      const b = document.createElement('button');
+      b.className = 'cr10-btn';
+      b.textContent = String(i);
+      b.addEventListener('click', async () => {
+        cr10Row.querySelectorAll('.cr10-btn').forEach((x) => x.classList.remove('selected'));
+        b.classList.add('selected');
+        await game.saveRideFeedback({ cr10: i });
+        showToast(`✅ 已記錄體感強度 CR10 = ${i}`);
+      });
+      cr10Row.appendChild(b);
+    }
+
+    $('btnAgainYes').addEventListener('click', async () => {
+      $('btnAgainYes').style.borderColor = '#34d399';
+      $('btnAgainNo').style.borderColor = '';
+      await game.saveRideFeedback({ wantAgain: true });
+      showToast('🔥 太棒了！繼續挑戰下一關！');
+    });
+    $('btnAgainNo').addEventListener('click', async () => {
+      $('btnAgainNo').style.borderColor = '#fbbf24';
+      $('btnAgainYes').style.borderColor = '';
+      await game.saveRideFeedback({ wantAgain: false });
+      showToast('📝 已記錄回饋');
+    });
+    $('btnExportJson').addEventListener('click', async () => {
+      const json = await game.exportHistoryJson();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `crankforge-history-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('💾 已匯出騎乘歷史 JSON');
+    });
+
+    async function doConnect(acceptAll) {
+      try {
+        await game.connectBleAndReady({ acceptAll });
+      } catch (err) {
+        $('titleStatus').textContent = `連線取消或失敗：${err.message}`;
+      }
+    }
+    $('btnBle').addEventListener('click', () => doConnect(false));
+    $('btnBleAll').addEventListener('click', () => doConnect(true));
+    $('btnDemo').addEventListener('click', () => game.startKeyboardDemoAndPlay());
+    $('fileReplay').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      await game.startReplayAndPlay(await f.text());
+    });
+
+    $('btnNextStage').addEventListener('click', () => game.advanceToNextStageAndPlay());
+    $('btnRestart').addEventListener('click', () => game.restartRace());
+    $('btnSummaryHome').addEventListener('click', () => game.returnToTitle());
+    $('btnBackTitle').addEventListener('click', () => game.returnToTitle());
+
+    $('btnReconnectBle').addEventListener('click', async () => {
+      try {
+        await game.adapter.manualReconnectBle();
+        showToast('✅ 手動重連成功！');
+      } catch (err) {
+        showToast(`重連失敗：${err.message}`);
+      }
+    });
+
+    $('btnMute').addEventListener('click', () => {
+      const muted = game.audio.toggleMute();
+      $('btnMute').textContent = muted ? '🔇 靜音' : '🔊 音效開';
+    });
+
+    $('btnBloom').addEventListener('click', () => {
+      const on = game.toggleBloom();
+      $('btnBloom').textContent = on ? '✨ 光影高畫質' : '⚡ 極速無後製';
+    });
+
+    function setSimRpm(v) {
+      $('simSlider').value = String(v);
+      $('simVal').textContent = String(v);
+      game.adapter.setVirtualRpm(v);
+    }
+    $('simSlider').addEventListener('input', (e) => setSimRpm(Number(e.target.value)));
+    $('btnSimSlow').addEventListener('click', () => setSimRpm(35));
+    $('btnSimCruise').addEventListener('click', () => setSimRpm(76));
+    $('btnSimSprint').addEventListener('click', () => setSimRpm(118));
+  </script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{"type":"event","event":"connected","name":"Bryton Cadence","batteryPct":100,"hostMs":1797355501954,"perfMs":18890.8}
+{"type":"csc","source":"ble","hostMs":1797355502314,"perfMs":19251.2,"hex":"02 AF 00 9E 4F","flags":2,"rev":175,"ticks1024":20382,"intervalMs":null,"kind":"init","rpmInst":null}
+{"type":"csc","source":"ble","hostMs":1797355503971,"perfMs":20908,"hex":"02 AF 00 9E 4F","flags":2,"rev":175,"ticks1024":20382,"intervalMs":1657,"kind":"stale","rpmInst":null}
+{"type":"csc","source":"ble","hostMs":1797355504969,"perfMs":21905.6,"hex":"02 B1 00 D4 53","flags":2,"rev":177,"ticks1024":21460,"intervalMs":998,"kind":"valid","rpmInst":113.99}
+{"type":"csc","source":"ble","hostMs":1797355505966,"perfMs":22903.2,"hex":"02 B4 00 D8 57","flags":2,"rev":180,"ticks1024":22488,"intervalMs":998,"kind":"valid","rpmInst":179.3}
+{"type":"csc","source":"ble","hostMs":1797355506964,"perfMs":23901,"hex":"02 B7 00 D9 5B","flags":2,"rev":183,"ticks1024":23513,"intervalMs":998,"kind":"valid","rpmInst":179.82}
+{"type":"csc","source":"ble","hostMs":1797355507962,"perfMs":24899.2,"hex":"02 B9 00 5D 5E","flags":2,"rev":185,"ticks1024":24157,"intervalMs":998,"kind":"valid","rpmInst":190.81}
+{"type":"csc","source":"ble","hostMs":1797355509956,"perfMs":26892.7,"hex":"02 BC 00 2F 62","flags":2,"rev":188,"ticks1024":25135,"intervalMs":1994,"kind":"valid","rpmInst":188.47}
+{"type":"csc","source":"ble","hostMs":1797355509956,"perfMs":26893.2,"hex":"02 BE 00 BB 64","flags":2,"rev":190,"ticks1024":25787,"intervalMs":1,"kind":"valid","rpmInst":188.47}
+{"type":"csc","source":"ble","hostMs":1797355510953,"perfMs":27890.2,"hex":"02 C1 00 DE 68","flags":2,"rev":193,"ticks1024":26846,"intervalMs":997,"kind":"valid","rpmInst":174.05}
+{"type":"csc","source":"ble","hostMs":1797355511951,"perfMs":28888,"hex":"02 C3 00 DD 6B","flags":2,"rev":195,"ticks1024":27613,"intervalMs":998,"kind":"valid","rpmInst":160.21}
+{"type":"csc","source":"ble","hostMs":1797355512949,"perfMs":29886.3,"hex":"02 C6 00 33 70","flags":2,"rev":198,"ticks1024":28723,"intervalMs":998,"kind":"valid","rpmInst":166.05}
+{"type":"csc","source":"ble","hostMs":1797355513946,"perfMs":30882.8,"hex":"02 C9 00 7F 74","flags":2,"rev":201,"ticks1024":29823,"intervalMs":997,"kind":"valid","rpmInst":167.56}
+{"type":"csc","source":"ble","hostMs":1797355514943,"perfMs":31880.2,"hex":"02 CB 00 42 77","flags":2,"rev":203,"ticks1024":30530,"intervalMs":997,"kind":"valid","rpmInst":173.8}
+{"type":"csc","source":"ble","hostMs":1797355517936,"perfMs":34873.1,"hex":"02 CE 00 83 7B","flags":2,"rev":206,"ticks1024":31619,"intervalMs":2993,"kind":"valid","rpmInst":169.26}
+{"type":"csc","source":"ble","hostMs":1797355517936,"perfMs":34873.2,"hex":"02 CF 00 D4 7C","flags":2,"rev":207,"ticks1024":31956,"intervalMs":0,"kind":"valid","rpmInst":182.31}
+{"type":"csc","source":"ble","hostMs":1797355517937,"perfMs":34873.7,"hex":"02 CF 00 D4 7C","flags":2,"rev":207,"ticks1024":31956,"intervalMs":1,"kind":"stale","rpmInst":null}
+{"type":"csc","source":"ble","hostMs":1797355518934,"perfMs":35870.6,"hex":"02 D0 00 25 7E","flags":2,"rev":208,"ticks1024":32293,"intervalMs":997,"kind":"valid","rpmInst":182.31}
+{"type":"csc","source":"ble","hostMs":1797355519931,"perfMs":36867.8,"hex":"02 D2 00 D7 80","flags":2,"rev":210,"ticks1024":32983,"intervalMs":997,"kind":"valid","rpmInst":178.09}
+{"type":"csc","source":"ble","hostMs":1797355521926,"perfMs":38862.6,"hex":"02 D4 00 8D 83","flags":2,"rev":212,"ticks1024":33677,"intervalMs":1995,"kind":"valid","rpmInst":177.06}
+{"type":"csc","source":"ble","hostMs":1797355521926,"perfMs":38863,"hex":"02 D6 00 4C 86","flags":2,"rev":214,"ticks1024":34380,"intervalMs":0,"kind":"valid","rpmInst":174.79}
+{"type":"csc","source":"ble","hostMs":1797355522923,"perfMs":39860.1,"hex":"02 D9 00 52 8A","flags":2,"rev":217,"ticks1024":35410,"intervalMs":997,"kind":"valid","rpmInst":178.95}
+{"type":"csc","source":"ble","hostMs":1797355523921,"perfMs":40857.7,"hex":"02 DC 00 6B 8E","flags":2,"rev":220,"ticks1024":36459,"intervalMs":998,"kind":"valid","rpmInst":175.71}
+{"type":"csc","source":"ble","hostMs":1797355524918,"perfMs":41855.1,"hex":"02 DF 00 7E 92","flags":2,"rev":223,"ticks1024":37502,"intervalMs":997,"kind":"valid","rpmInst":176.72}
+{"type":"csc","source":"ble","hostMs":1797355525916,"perfMs":42852.9,"hex":"02 E0 00 CB 93","flags":2,"rev":224,"ticks1024":37835,"intervalMs":998,"kind":"valid","rpmInst":184.5}
+{"type":"csc","source":"ble","hostMs":1797355526913,"perfMs":43850.3,"hex":"02 E2 00 83 96","flags":2,"rev":226,"ticks1024":38531,"intervalMs":997,"kind":"valid","rpmInst":176.55}
+{"type":"csc","source":"ble","hostMs":1797355527911,"perfMs":44847.8,"hex":"02 E3 00 D1 97","flags":2,"rev":227,"ticks1024":38865,"intervalMs":998,"kind":"valid","rpmInst":183.95}
+{"type":"csc","source":"ble","hostMs":1797355528908,"perfMs":45845,"hex":"02 E4 00 19 99","flags":2,"rev":228,"ticks1024":39193,"intervalMs":997,"kind":"valid","rpmInst":187.32}
+{"type":"event","event":"gatt_disconnected","uptimeSec":30.9,"hostMs":1797355532904,"perfMs":49841}

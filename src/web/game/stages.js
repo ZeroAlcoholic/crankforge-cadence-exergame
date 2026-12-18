@@ -1,0 +1,327 @@
+/**
+ * 4 Distinct Real-Asset Stages & Tactical Depth Architecture for CRANKFORGE v5.0.
+ *
+ * Every stage has:
+ *  - Its own unique 3D CatmullRomCurve3 topology (completely different turns, elevation profile, climbs & descents)
+ *  - Its own real 2K Poly Haven HDRI skybox & PBR environment map
+ *  - Its own real Poly Haven PBR ground/road textures
+ *  - Its own real 3D .glb prop set (Alpine forest, Red Rock canyon, Glacier snow, Neon urban skyscrapers)
+ *  - Its own tactical mechanics (Drafting Slingshot, Cadence Gates, 2×20s REHIT Blizzard Chase, Apex Boss Duel)
+ */
+
+import * as THREE from 'three';
+
+export const STAGES = [
+  {
+    id: 'alpine_valley',
+    index: 0,
+    name: '🌲 阿爾卑斯松林環道',
+    subtitle: 'Stage 1 · 斷橋飛躍・溪谷泥沼・木柵破障（含高空捷徑）',
+    difficulty: '★★☆☆',
+    laps: 1,
+    parkourHazards: [
+      { id: 's1_b1', type: 'barrier', style: 'wood', name: '🪵 倒木路障', startM: 320, speedMult: 1.04 },
+      { id: 's1_m1', type: 'mud', style: 'mud', name: '🟤 溪谷深泥沼', startM: 680, endM: 785, speedMult: 1.06, severity: 2.8 },
+      { id: 's1_g1', type: 'gap', style: 'wood', name: '🌉 溪谷斷橋飛躍', startM: 1150, endM: 1182, rampLengthM: 18, rampHeightM: 2.4, speedMult: 1.10, highMult: 1.24, hasHighTrack: true, highTrackY: 4.5, highTrackEndM: 1360 },
+      { id: 's1_m2', type: 'mud', style: 'mud', name: '🟤 下層懲罰泥沼', startM: 1235, endM: 1320, speedMult: 1.08, severity: 3.3, lowerOnly: true },
+      { id: 's1_b2', type: 'barrier', style: 'wood', name: '🪵 雙重木柵防線', startM: 1680, speedMult: 1.12 },
+      { id: 's1_g2', type: 'gap', style: 'wood', name: '🌉 終點峽谷飛躍', startM: 2040, endM: 2074, rampLengthM: 18, rampHeightM: 2.6, speedMult: 1.14 },
+    ],
+    hdri: 'stage1_alpine.hdr',
+    groundTex: 'grass',
+    roadRoughness: 0.78,
+    roadMetalness: 0.12,
+    fogColor: 0xbfdcf0,
+    fogDensity: 0.0018,
+    sunColor: 0xfff5e0,
+    sunIntensity: 2.35,
+    sunPos: [65, 85, 45],
+    hemiSky: 0xdff2ff,
+    hemiGround: 0x3b5936,
+    exposure: 1.05,
+    bloomStrength: 0.28,
+    isNight: false,
+    sceneryStyle: 'alpine',
+    mechanics: {
+      slingshotDraft: true,
+      cadenceGates: 2,
+      rehitSprints: 1,
+      bossDuel: false,
+    },
+    rivalBaseOffset: [-8, -4, 0, 4, 8],
+    // Flowing Alpine valley loop with sweeping S-curves & moderate rolling climbs (0m .. +44m)
+    controlPoints: [
+      [0, 0, 0], [0, 2, -120], [55, 5, -240], [155, 11, -310],
+      [275, 19, -320], [385, 31, -250], [435, 42, -130], [405, 44, -5],
+      [310, 35, 85], [190, 24, 150], [65, 18, 175], [-65, 11, 145],
+      [-165, 6, 75], [-195, 3, -35], [-130, 1, -100], [-45, 0, -65],
+    ],
+    segments: [
+      { id: 's1_valley', name: '🌲 晨霧松林直道', startFrac: 0.0, endFrac: 0.26, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🌲 緊跟對手尾流累積 3 秒，觸發【尾流彈射】！' },
+      { id: 's1_hill',   name: '⛰️ 翠谷蜿蜒爬坡', startFrac: 0.26, endFrac: 0.56, gearRec: '5–6 段', targetBand: [0.82, 1.08], cue: '⛰️ 進入山谷爬坡！穩定節奏通過【踏頻門】拿爆發！' },
+      { id: 's1_sweep',  name: '⚡ 湖畔高速下坡', startFrac: 0.56, endFrac: 0.80, gearRec: '2–3 段', targetBand: [0.96, 1.24], cue: '⚡ 俯衝湖畔大彎！拉高轉速連續超車！' },
+      { id: 's1_finish', name: '🏁 終點看台衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.10, 1.45], cue: '🔥 終點看台在望！全力拉轉衝線！' },
+    ],
+  },
+  {
+    id: 'red_rock_canyon',
+    index: 1,
+    name: '🏜️ 紅岩大峽谷 KOM',
+    subtitle: 'Stage 2 · 巨型斷崖飛躍・落石連破・KOM 流沙・崩塌橋逃生',
+    difficulty: '★★★☆',
+    laps: 1,
+    parkourHazards: [
+      { id: 's2_b1', type: 'barrier', style: 'rock', name: '🪨 紅岩落石路障', startM: 300, speedMult: 1.08 },
+      { id: 's2_b2', type: 'barrier', style: 'rock', name: '🪨 雙連發巨岩障', startM: 560, speedMult: 1.12 },
+      { id: 's2_g1', type: 'gap', style: 'wood', name: '🏜️ 紅岩大斷崖', startM: 920, endM: 958, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.15, highMult: 1.28, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1140 },
+      { id: 's2_m1', type: 'mud', style: 'mud', name: '🟤 下層流沙陷阱', startM: 1010, endM: 1110, speedMult: 1.10, severity: 3.6, lowerOnly: true },
+      { id: 's2_m2', type: 'mud', style: 'mud', name: '🏜️ KOM 陡坡深流沙', startM: 1450, endM: 1545, speedMult: 1.12, severity: 3.4 },
+      { id: 's2_c1', type: 'collapse', style: 'collapse', name: '⚠️ 崩塌紅岩吊橋逃生', startM: 1850, endM: 2150, speedMult: 1.14 },
+    ],
+    hdri: 'stage2_canyon.hdr',
+    groundTex: 'canyon',
+    roadRoughness: 0.84,
+    roadMetalness: 0.08,
+    fogColor: 0xe6b58a,
+    fogDensity: 0.0021,
+    sunColor: 0xffd59e,
+    sunIntensity: 2.65,
+    sunPos: [90, 68, -40],
+    hemiSky: 0xffe4c4,
+    hemiGround: 0x6b3a24,
+    exposure: 1.08,
+    bloomStrength: 0.34,
+    isNight: false,
+    sceneryStyle: 'canyon',
+    mechanics: {
+      slingshotDraft: true,
+      cadenceGates: 4,
+      rehitSprints: 1,
+      bossDuel: false,
+    },
+    rivalBaseOffset: [-6, -2, 2, 6, 11],
+    // Dramatic switchback canyon climb to +92m mesa summit, then plunging gorge descent!
+    controlPoints: [
+      [0, 0, 0], [15, 4, -130], [95, 14, -230], [220, 28, -260],
+      [340, 44, -200], [310, 60, -90], [420, 76, 15], [375, 92, 130], // Mesa KOM Summit!
+      [255, 86, 210], [125, 68, 255], [-10, 48, 240], [-145, 29, 190],
+      [-235, 15, 100], [-255, 7, -25], [-180, 3, -110], [-75, 1, -80],
+    ],
+    segments: [
+      { id: 's2_gorge',  name: '🏜️ 峽谷熱身直道', startFrac: 0.0,  endFrac: 0.22, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🏜️ 進入紅岩峽谷！準備迎接連續髮夾爬坡！' },
+      { id: 's2_kom',    name: '⛰️ 絕壁髮夾 KOM 攻頂', startFrac: 0.22, endFrac: 0.56, gearRec: '6–7 段', targetBand: [0.78, 1.05], cue: '⛰️ +8.5% 絕壁陡坡！穩住重阻節奏穿過 4 道【踏頻門】！' },
+      { id: 's2_plunge', name: '⚡ 峽谷大俯衝',   startFrac: 0.56, endFrac: 0.80, gearRec: '1–2 段', targetBand: [0.98, 1.28], cue: '⚡ 攻頂成功！退至低阻享受極速峽谷俯衝！' },
+      { id: 's2_finish', name: '🔥 金色砂岩衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.12, 1.48], cue: '🔥 最後直線衝刺！衝破 120% 基準！' },
+    ],
+  },
+  {
+    id: 'glacier_peak',
+    index: 2,
+    name: '❄️ 極地冰峰衝刺',
+    subtitle: 'Stage 3 · 冰牆連撞・深雪陷落・雙斷崖連跳・20s 雪崩逃生',
+    difficulty: '★★★★',
+    laps: 1,
+    parkourHazards: [
+      { id: 's3_b1', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #1', startM: 280, speedMult: 1.10 },
+      { id: 's3_b2', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #2', startM: 470, speedMult: 1.14 },
+      { id: 's3_m1', type: 'mud', style: 'snow', name: '❄️ 極地深雪陷落帶', startM: 760, endM: 860, speedMult: 1.10, severity: 3.7 },
+      { id: 's3_g1', type: 'gap', style: 'wood', name: '❄️ 冰川連跳 #1', startM: 1140, endM: 1176, rampLengthM: 18, rampHeightM: 2.7, speedMult: 1.15 },
+      { id: 's3_g2', type: 'gap', style: 'wood', name: '❄️ 冰川大斷崖 #2', startM: 1420, endM: 1460, rampLengthM: 20, rampHeightM: 3.0, speedMult: 1.18, highMult: 1.30, hasHighTrack: true, highTrackY: 5.0, highTrackEndM: 1650 },
+      { id: 's3_c1', type: 'collapse', style: 'collapse', name: '❄️ 極地雪崩生死追擊', startM: 1820, endM: 2220, speedMult: 1.18 },
+    ],
+    hdri: 'stage3_glacier.hdr',
+    groundTex: 'snow',
+    roadRoughness: 0.42, // Cold icy sheen reflecting the winter HDRI!
+    roadMetalness: 0.22,
+    fogColor: 0xd0e6f7,
+    fogDensity: 0.0024,
+    sunColor: 0xeaf6ff,
+    sunIntensity: 2.15,
+    sunPos: [-60, 75, 55],
+    hemiSky: 0xe8f6ff,
+    hemiGround: 0x738fa3,
+    exposure: 1.02,
+    bloomStrength: 0.36,
+    isNight: false,
+    sceneryStyle: 'glacier',
+    mechanics: {
+      slingshotDraft: true,
+      cadenceGates: 3,
+      rehitSprints: 2, // Full 2×20s REHIT protocol!
+      bossDuel: false,
+    },
+    rivalBaseOffset: [-4, 0, 4, 8, 13],
+    // High-speed figure-like alpine ridge with fast double-apex sweepers & icy plunges
+    controlPoints: [
+      [0, 12, 0], [0, 18, -140], [-75, 28, -265], [15, 42, -370],
+      [150, 56, -385], [275, 64, -305], [345, 52, -180], [320, 34, -40],
+      [230, 20, 75], [110, 10, 155], [-20, 4, 210], [-155, 6, 185],
+      [-255, 10, 95], [-240, 14, -35], [-145, 13, -105], [-55, 12, -55],
+    ],
+    segments: [
+      { id: 's3_ridge',  name: '❄️ 冰脊高速段',   startFrac: 0.0,  endFrac: 0.28, gearRec: '3–4 段', targetBand: [0.90, 1.15], cue: '❄️ 冰峰雪原高速巡航！留意暴風雪 REHIT 衝刺警報！' },
+      { id: 's3_summit', name: '🏔️ 雪線雙急彎',   startFrac: 0.28, endFrac: 0.52, gearRec: '5–6 段', targetBand: [0.85, 1.12], cue: '🏔️ 穿越雪線高峰！準備第 1 波 20 秒暴風雪追逐！' },
+      { id: 's3_plunge', name: '⚡ 冰川極速俯衝', startFrac: 0.52, endFrac: 0.78, gearRec: '1–2 段', targetBand: [1.00, 1.32], cue: '⚡ 極地大俯衝！高轉速衝出極速紀錄！' },
+      { id: 's3_rehit',  name: '🔥 極光終極衝刺', startFrac: 0.78, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.15, 1.55], cue: '🔥 最後 20 秒全力衝刺！拚 200% Overcharge！' },
+    ],
+  },
+  {
+    id: 'neon_harbor',
+    index: 3,
+    name: '🌃 霓虹港灣夜戰',
+    subtitle: 'Stage 4 · 高架斷橋飛躍・霓虹屏障・Boss 對決',
+    difficulty: '★★★★★',
+    laps: 1,
+    parkourHazards: [
+      { id: 's4_b1', type: 'barrier', style: 'neon', name: '⚡ 霓虹能量牆 #1', startM: 350, speedMult: 1.14 },
+      { id: 's4_g1', type: 'gap', style: 'wood', name: '🌃 高架斷橋飛躍', startM: 880, endM: 920, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.18, highMult: 1.32, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1120 },
+      { id: 's4_b2', type: 'barrier', style: 'neon', name: '⚡ 港灣雷射防線', startM: 1480, speedMult: 1.18 },
+      { id: 's4_c1', type: 'collapse', style: 'collapse', name: '🔥 跨海崩塌大橋決戰', startM: 1860, endM: 2260, speedMult: 1.20 },
+    ],
+    hdri: 'stage4_neon.hdr',
+    groundTex: 'urban',
+    roadRoughness: 0.22, // Wet midnight asphalt reflecting real Shanghai Bund neon HDRI!
+    roadMetalness: 0.42,
+    fogColor: 0x11172b,
+    fogDensity: 0.0028,
+    sunColor: 0x7dd3fc,
+    sunIntensity: 1.35,
+    sunPos: [40, 65, -70],
+    hemiSky: 0x4f46e5,
+    hemiGround: 0x1e1b4b,
+    exposure: 1.25,
+    bloomStrength: 0.62, // Vivid real HDRI & neon glow!
+    isNight: true,
+    sceneryStyle: 'neon_city',
+    mechanics: {
+      slingshotDraft: true,
+      cadenceGates: 3,
+      rehitSprints: 2,
+      bossDuel: true, // Apex Boss Pace Car Duel!
+    },
+    rivalBaseOffset: [0, 4, 8, 12, 16],
+    // Fast urban street circuit with long harbor straightaways & sweeping viaduct turns
+    controlPoints: [
+      [0, 0, 0], [0, 0, -160], [35, 3, -310], [140, 8, -395],
+      [285, 12, -395], [400, 10, -310], [440, 6, -175], [415, 2, -25],
+      [330, 0, 95], [190, 2, 155], [45, 5, 175], [-105, 4, 155],
+      [-225, 2, 85], [-260, 0, -45], [-195, 0, -140], [-85, 0, -90],
+    ],
+    segments: [
+      { id: 's4_bund',   name: '🌃 港灣霓虹大直道', startFrac: 0.0,  endFrac: 0.28, gearRec: '4–5 段', targetBand: [0.92, 1.18], cue: '🌃 霓虹夜戰開跑！鎖定【APEX BOSS】超跑尾流！' },
+      { id: 's4_viaduct',name: '⚡ 跨海高架極速彎', startFrac: 0.28, endFrac: 0.56, gearRec: '4–6 段', targetBand: [0.95, 1.22], cue: '⚡ 穿過霓虹高架節奏門，拉近與 Boss 的距離！' },
+      { id: 's4_tunnel', name: '🔥 都會夜衝直線',   startFrac: 0.56, endFrac: 0.80, gearRec: '5–6 段', targetBand: [1.02, 1.32], cue: '🔥 彈射超車時機！火力全開甩開領航車！' },
+      { id: 's4_final',  name: '👑 午夜冠軍衝線',   startFrac: 0.80, endFrac: 1.0,  gearRec: '6–7 段', targetBand: [1.18, 1.60], cue: '👑 最終決戰！全速衝刺奪下港灣冠軍！' },
+    ],
+  },
+];
+
+export function getStageById(id) {
+  return STAGES.find((s) => s.id === id) || STAGES[0];
+}
+
+/**
+ * Build a closed 3D spline course from a specific Stage configuration.
+ */
+export function buildStageCourse(stageConfig) {
+  const vectors = stageConfig.controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const curve = new THREE.CatmullRomCurve3(vectors, true, 'centripetal', 0.5);
+  const totalLength = curve.getLength();
+
+  const _p = new THREE.Vector3();
+  const _t = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+  const _right = new THREE.Vector3();
+
+  function sampleAtDistance(s) {
+    const wrapped = ((s % totalLength) + totalLength) % totalLength;
+    const frac = wrapped / totalLength;
+    curve.getPointAt(frac, _p);
+    curve.getTangentAt(frac, _t).normalize();
+    _right.crossVectors(_t, _up).normalize();
+    const realUp = new THREE.Vector3().crossVectors(_right, _t).normalize();
+
+    const horiz = Math.max(0.01, Math.hypot(_t.x, _t.z));
+    const grade = _t.y / horiz;
+
+    const seg =
+      stageConfig.segments.find((g) => frac >= g.startFrac && frac < g.endFrac) ||
+      stageConfig.segments[0];
+
+    return {
+      s: wrapped,
+      frac,
+      pos: _p.clone(),
+      tangent: _t.clone(),
+      right: _right.clone(),
+      up: realUp,
+      grade,
+      segment: seg,
+    };
+  }
+
+  function getUpcomingCue(s, lookaheadMeters = 85) {
+    const cur = sampleAtDistance(s).segment;
+    const next = sampleAtDistance(s + lookaheadMeters).segment;
+    if (next.id !== cur.id) {
+      return {
+        isTelegraph: true,
+        segment: next,
+        text: `前方即將進入【${next.name}】— 建議阻力 ${next.gearRec}`,
+      };
+    }
+    return {
+      isTelegraph: false,
+      segment: cur,
+      text: cur.cue,
+    };
+  }
+
+  return {
+    stage: stageConfig,
+    curve,
+    totalLength,
+    sampleAtDistance,
+    getUpcomingCue,
+  };
+}
+
+/**
+ * Pure-cadence cycling physics (D5/D9 compliant — no gear cheating).
+ */
+export function stepCyclingPhysics({
+  speedMs,
+  rpm,
+  rpmBase = 74,
+  grade,
+  drafting,
+  feverTier = 1,
+  inMud = false,
+  dt,
+}) {
+  const safeRpm = Math.max(0, rpm);
+  const base = Math.max(45, rpmBase);
+  const u = safeRpm / base;
+
+  const feverBonus = 1 + Math.max(0, feverTier - 1) * 0.045;
+  const watts = safeRpm > 8 ? 185 * Math.pow(u, 1.55) * feverBonus : 0;
+
+  const massKg = 76;
+  const g = 9.81;
+  const crr = 0.0045;
+  const cda = drafting ? 0.22 : 0.33;
+  const rho = 1.225;
+
+  const vEff = Math.max(speedMs, 2.2);
+  const fDrive = watts / vEff;
+  const fAero = 0.5 * rho * cda * speedMs * speedMs;
+  const fRoll = speedMs > 0.05 ? crr * massKg * g : 0;
+  const fGrav = massKg * g * Math.max(-0.08, Math.min(0.095, grade)) * 0.55;
+
+  const accel = (fDrive - fAero - fRoll - fGrav) / massKg;
+  // Disable safety minimum speed inside mud/deep-snow so slow entry truly bogs down & fails!
+  const minPedalSpeed = !inMud && safeRpm > 20 ? 3.5 : 0;
+  const nextSpeed = Math.max(minPedalSpeed, Math.min(24.0, speedMs + accel * dt));
+
+  return { speedMs: nextSpeed, watts: Math.round(watts) };
+}

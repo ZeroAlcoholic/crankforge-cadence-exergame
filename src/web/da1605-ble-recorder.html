@@ -1,0 +1,720 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>CRANKFORGE — Phase 0 DA1605 BLE 診斷與校準工作台</title>
+  <style>
+    :root {
+      --bg: #0b101b;
+      --panel: #131b2e;
+      --panel-border: #223052;
+      --text: #eef3ff;
+      --muted: #8ea0c6;
+      --cyan: #38e8ff;
+      --amber: #ffb84d;
+      --green: #4ade80;
+      --red: #ff5c7a;
+      --purple: #b794f4;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 12px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+      color: var(--cyan);
+    }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      color: var(--muted);
+    }
+    .badge.ok { border-color: var(--green); color: var(--green); }
+    .badge.warn { border-color: var(--amber); color: var(--amber); }
+    .badge.err { border-color: var(--red); color: var(--red); }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    button {
+      border: 1px solid var(--panel-border);
+      background: var(--panel);
+      color: var(--text);
+      padding: 11px 12px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.06s ease, border-color 0.15s ease;
+    }
+    button:active { transform: scale(0.97); }
+    button.primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb);
+      border-color: #38bdf8;
+    }
+    button.danger {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      border-color: #fb7185;
+    }
+    button.active {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 1px var(--cyan) inset;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .grid-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 560px) {
+      .grid-metrics { grid-template-columns: repeat(2, 1fr); }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .card .label {
+      font-size: 11px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .card .val {
+      font-size: 26px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+    .card .sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .val.cyan { color: var(--cyan); }
+    .val.amber { color: var(--amber); }
+    .val.green { color: var(--green); }
+    .val.purple { color: var(--purple); }
+
+    .scope-wrap {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 8px;
+      margin-bottom: 10px;
+    }
+    .scope-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .legend span { margin-left: 10px; }
+    canvas#scope {
+      width: 100%;
+      height: 170px;
+      display: block;
+      border-radius: 6px;
+      background: #070b14;
+    }
+
+    .markers-panel {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 10px;
+      padding: 10px;
+      margin-bottom: 10px;
+    }
+    .markers-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .marker-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    @media (max-width: 480px) {
+      .marker-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .marker-grid button { padding: 12px 8px; font-size: 13px; }
+    .sprint-banner {
+      display: none;
+      margin-top: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(255, 92, 122, 0.16);
+      border: 1px solid var(--red);
+      color: #ffd5dd;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    .diag-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    @media (max-width: 600px) {
+      .diag-row { grid-template-columns: 1fr; }
+    }
+    .hex-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      color: #cbd5e1;
+      background: #070b14;
+      border-radius: 6px;
+      padding: 8px;
+      margin-top: 6px;
+      word-break: break-all;
+    }
+    .hist-bars {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .hist-item {
+      background: #070b14;
+      border-radius: 6px;
+      padding: 6px;
+      text-align: center;
+      font-size: 12px;
+    }
+    .hist-item strong { display: block; font-size: 15px; color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CRANKFORGE // Phase 0 DA1605 診斷工作台</h1>
+    <div class="badges">
+      <span id="badgeBle" class="badge">BLE: 檢查中</span>
+      <span id="badgeGetDev" class="badge">getDevices: 檢查中</span>
+      <span id="badgeWake" class="badge">WakeLock: 關閉</span>
+      <span id="badgeConn" class="badge">未連線</span>
+    </div>
+  </header>
+
+  <section class="controls">
+    <button id="btnConnect" class="primary">1. 連接 DA1605</button>
+    <button id="btnSim">模擬器試跑</button>
+    <button id="btnWake">保持螢幕恆亮</button>
+    <button id="btnDownload" disabled>下載 .jsonl (0)</button>
+  </section>
+
+  <section class="grid-metrics">
+    <div class="card">
+      <div class="label">軌 B 穩態 HUD</div>
+      <div id="valHud" class="val amber">0.0</div>
+      <div id="subSteady" class="sub">穩定度 --%</div>
+    </div>
+    <div class="card">
+      <div class="label">軌 A 操控即時</div>
+      <div id="valCtrl" class="val cyan">0.0</div>
+      <div id="subRaw" class="sub">瞬時原始 --</div>
+    </div>
+    <div class="card">
+      <div class="label">通知間隔 (ms)</div>
+      <div id="valInterval" class="val green">--</div>
+      <div id="subInterval" class="sub">均 -- / 峰 --</div>
+    </div>
+    <div class="card">
+      <div class="label">軌 C 衝刺均轉</div>
+      <div id="valSprint" class="val purple">--</div>
+      <div id="subUptime" class="sub">連線 00:00 · 斷 0</div>
+    </div>
+  </section>
+
+  <section class="scope-wrap">
+    <div class="scope-head">
+      <span>即時示波器（近 30 秒 · 60fps）</span>
+      <div class="legend">
+        <span style="color:#94a3b8">● 原始</span>
+        <span style="color:var(--cyan)">━ 軌A操控</span>
+        <span style="color:var(--amber)">━ 軌B HUD</span>
+      </div>
+    </div>
+    <canvas id="scope"></canvas>
+  </section>
+
+  <section class="markers-panel">
+    <div class="markers-title">
+      <span>Phase 0 錄製標記（按一下寫入 .jsonl）</span>
+      <span id="lastMarker">尚無標記</span>
+    </div>
+    <div class="marker-grid">
+      <button data-marker="steady_70">定速 70</button>
+      <button data-marker="accel_70_100">急加速 70→100</button>
+      <button data-marker="stop_80_0">急停 80→0</button>
+      <button data-marker="slow_45">慢踩 45</button>
+      <button id="btnSprint20" class="danger">🔥 衝刺 20 秒</button>
+      <button data-marker="recovery">恢復 / 停腳</button>
+    </div>
+    <div id="sprintBanner" class="sprint-banner"></div>
+  </section>
+
+  <section class="diag-row">
+    <div class="card">
+      <div class="label">Δrev 封包分布（驗證 1Hz 顆粒度）</div>
+      <div class="hist-bars">
+        <div class="hist-item">Δ=0 舊包<strong id="h0">0</strong></div>
+        <div class="hist-item">Δ=1 單圈<strong id="h1">0</strong></div>
+        <div class="hist-item">Δ=2 雙圈<strong id="h2">0</strong></div>
+        <div class="hist-item">Δ≥3<strong id="h3">0</strong></div>
+      </div>
+      <div id="subGuards" class="sub" style="margin-top:6px">
+        尖峰擋截: 0 · 越界丟棄: 0 · 休眠重置: 0
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">最新原始封包 (0x2A5B) & BLE 斷線鑑識紀錄</div>
+      <div id="hexBox" class="hex-box">等待資料...</div>
+      <div id="subDecoded" class="sub" style="margin-top:6px">Flags: -- · Rev: -- · Ticks: -- · 電量: --</div>
+      <div id="forensicsBox" class="hex-box" style="margin-top:6px;max-height:96px;overflow-y:auto;font-size:11px;color:#fde047">等待 BLE 連線事件...</div>
+    </div>
+  </section>
+
+  <script type="module">
+    import {
+      CSC_SERVICE_UUID,
+      CSC_MEASUREMENT_UUID,
+      parseCscMeasurement,
+      encodeCscCrankPacket,
+    } from './signal/csc-parser.js';
+    import { CadencePipeline } from './signal/pipeline.js';
+
+    const $ = (id) => document.getElementById(id);
+    const pipeline = new CadencePipeline();
+
+    // State
+    let bleDevice = null;
+    let bleChar = null;
+    let wakeLock = null;
+    let connectedAtMs = null;
+    let disconnectCount = 0;
+    let simTimer = null;
+    let simState = { revs: 100, ticks: 0, phase: 0 };
+
+    const records = []; // JSONL objects
+    const intervals = [];
+    let lastPktHostMs = null;
+
+    // Sprint 20s state
+    let sprintEndMs = null;
+
+    // Oscilloscope ring buffer (last 30s)
+    const scopeHistory = []; // { t, raw, ctrl, hud }
+
+    // Capability checks
+    const hasBle = Boolean(navigator.bluetooth);
+    $('badgeBle').textContent = hasBle ? 'BLE: 支援' : 'BLE: 不支援';
+    $('badgeBle').className = `badge ${hasBle ? 'ok' : 'err'}`;
+
+    const hasGetDevices = hasBle && typeof navigator.bluetooth.getDevices === 'function';
+    $('badgeGetDev').textContent = hasGetDevices ? 'getDevices: API存在' : 'getDevices: 無';
+    $('badgeGetDev').className = `badge ${hasGetDevices ? 'warn' : ''}`;
+    if (hasGetDevices) {
+      navigator.bluetooth.getDevices().then((devs) => {
+        $('badgeGetDev').textContent = `getDevices: ${devs.length} 已知`;
+        if (devs.length > 0) $('badgeGetDev').className = 'badge ok';
+      }).catch(() => {});
+    }
+
+    function pushRecord(obj) {
+      records.push(obj);
+      $('btnDownload').disabled = false;
+      $('btnDownload').textContent = `下載 .jsonl (${records.length})`;
+    }
+
+    function handleRawPayload(dataView, source = 'ble') {
+      const hostMs = Date.now();
+      const perfMs = Number(performance.now().toFixed(2));
+      const parsed = parseCscMeasurement(dataView);
+
+      let intervalMs = null;
+      if (lastPktHostMs !== null) {
+        intervalMs = Math.round(perfMs - lastPktHostMs);
+        intervals.push(intervalMs);
+        if (intervals.length > 120) intervals.shift();
+      }
+      lastPktHostMs = perfMs;
+
+      $('hexBox').textContent = parsed.hex || '(empty)';
+
+      if (!parsed.valid || !parsed.hasCrank) {
+        pushRecord({ type: 'invalid', source, hostMs, perfMs, hex: parsed.hex, error: parsed.error || 'no_crank' });
+        return;
+      }
+
+      const res = pipeline.ingestPacket({
+        crankRevs: parsed.crankRevs,
+        crankTime1024: parsed.crankTime1024,
+        hostMs: perfMs,
+      });
+
+      $('subDecoded').textContent =
+        `Flags: 0x${parsed.flags.toString(16).padStart(2, '0')} · Rev: ${parsed.crankRevs} · Ticks: ${parsed.crankTime1024} (${res.kind})`;
+
+      pushRecord({
+        type: 'csc',
+        source,
+        hostMs,
+        perfMs,
+        hex: parsed.hex,
+        flags: parsed.flags,
+        rev: parsed.crankRevs,
+        ticks1024: parsed.crankTime1024,
+        intervalMs,
+        kind: res.kind,
+        rpmInst: res.rpmInst ? Number(res.rpmInst.toFixed(2)) : null,
+      });
+
+      if (intervalMs !== null) {
+        const avg = Math.round(intervals.reduce((a, b) => a + b, 0) / intervals.length);
+        const max = Math.max(...intervals);
+        const rfDrops = intervals.filter((v) => v > 1350).length;
+        $('valInterval').textContent = `${intervalMs}`;
+        $('subInterval').textContent = `均 ${avg} / 峰 ${max} · RF延遲 ${rfDrops}`;
+        $('valInterval').style.color = max > 2200 ? 'var(--red)' : rfDrops > 0 ? 'var(--amber)' : 'var(--green)';
+      }
+    }
+
+    let batteryPct = null;
+    const forensicsLines = [];
+    const onVerifyDisconnected = () => {
+      disconnectCount++;
+      const upSec = connectedAtMs ? ((Date.now() - connectedAtMs) / 1000).toFixed(1) : '0';
+      logForensics(`❌ 斷線（撐了 ${upSec}s，累計第 ${disconnectCount} 次）`);
+      $('badgeConn').textContent = 'BLE 已斷線';
+      $('badgeConn').className = 'badge err';
+      pushRecord({ type: 'event', event: 'gatt_disconnected', uptimeSec: Number(upSec), hostMs: Date.now(), perfMs: Number(performance.now().toFixed(2)) });
+    };
+    const onVerifyValueChanged = (ev) => handleRawPayload(ev.target.value, 'ble');
+    function logForensics(msg) {
+      const ts = new Date().toISOString().slice(11, 23);
+      forensicsLines.unshift(`[${ts}] ${msg}`);
+      if (forensicsLines.length > 30) forensicsLines.pop();
+      $('forensicsBox').textContent = forensicsLines.join('\n');
+      try {
+        fetch('/api/ble-log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' },
+          body: `[verify] ${msg}`,
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+
+    // BLE Connect
+    $('btnConnect').addEventListener('click', async () => {
+      if (!hasBle) {
+        alert('此瀏覽器不支援 Web Bluetooth，請使用 Chrome 或 Edge（HTTPS 或 localhost）。');
+        return;
+      }
+      stopSimulator();
+      try {
+        bleDevice = await navigator.bluetooth.requestDevice({
+          filters: [
+            { services: [CSC_SERVICE_UUID] },
+            { namePrefix: 'Bryton' },
+            { namePrefix: 'BRYTON' },
+            { namePrefix: 'Cadence' },
+            { namePrefix: 'CAD' },
+            { namePrefix: 'DA1605' },
+          ],
+          optionalServices: [CSC_SERVICE_UUID, 0x180f, 0x180a],
+        });
+        bleDevice.removeEventListener('gattserverdisconnected', onVerifyDisconnected);
+        bleDevice.addEventListener('gattserverdisconnected', onVerifyDisconnected);
+        const t0 = performance.now();
+        const server = await bleDevice.gatt.connect();
+        try {
+          const battSvc = await server.getPrimaryService(0x180f);
+          const battChar = await battSvc.getCharacteristic(0x2a19);
+          const bv = await battChar.readValue();
+          batteryPct = bv.getUint8(0);
+          logForensics(`🔋 電量讀取: ${batteryPct}%`);
+        } catch {
+          logForensics('ℹ️ 感測器未公開 0x180F 電量服務');
+        }
+        const service = await server.getPrimaryService(CSC_SERVICE_UUID);
+        bleChar = await service.getCharacteristic(CSC_MEASUREMENT_UUID);
+        bleChar.removeEventListener('characteristicvaluechanged', onVerifyValueChanged);
+        bleChar.addEventListener('characteristicvaluechanged', onVerifyValueChanged);
+        await bleChar.startNotifications();
+        connectedAtMs = Date.now();
+        logForensics(`✅ 已連上 ${bleDevice.name || 'DA1605'}（耗時 ${Math.round(performance.now() - t0)}ms）`);
+        $('badgeConn').textContent = `已連: ${bleDevice.name || 'DA1605'}${batteryPct !== null ? ` (🔋${batteryPct}%)` : ''}`;
+        $('badgeConn').className = 'badge ok';
+        pushRecord({ type: 'event', event: 'connected', name: bleDevice.name || 'DA1605', batteryPct, hostMs: Date.now(), perfMs: Number(performance.now().toFixed(2)) });
+      } catch (err) {
+        logForensics(`⚠️ 連線錯誤: ${err.message}`);
+        $('badgeConn').textContent = `失敗: ${err.message}`;
+        $('badgeConn').className = 'badge err';
+      }
+    });
+
+    // Simulator (realistic 1Hz DA1605 beat-frequency + noise)
+    function stopSimulator() {
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        $('btnSim').classList.remove('active');
+        $('btnSim').textContent = '模擬器試跑';
+      }
+    }
+
+    $('btnSim').addEventListener('click', () => {
+      if (simTimer) {
+        stopSimulator();
+        return;
+      }
+      pipeline.reset();
+      connectedAtMs = Date.now();
+      simState = { revs: 100, ticks: 0, sec: 0, accRev: 0 };
+      $('badgeConn').textContent = '模擬器運行中';
+      $('badgeConn').className = 'badge warn';
+      $('btnSim').classList.add('active');
+      $('btnSim').textContent = '停止模擬器';
+
+      simTimer = setInterval(() => {
+        simState.sec += 1;
+        // Cycle: 10s steady 72 -> 6s sprint 105 -> 5s stop 0 -> repeat
+        const cyc = simState.sec % 21;
+        const targetRpm = cyc < 10 ? 72 : cyc < 16 ? 105 : 0;
+        if (targetRpm > 0) {
+          const jitter = 1 + (Math.random() - 0.5) * 0.1; // +/-5% accel phase noise
+          const revPerSec = (targetRpm / 60) * jitter;
+          simState.accRev += revPerSec;
+          const whole = Math.floor(simState.accRev);
+          if (whole > 0) {
+            simState.accRev -= whole;
+            simState.revs = (simState.revs + whole) & 0xffff;
+            const periodTicks = Math.round((60 * 1024 * whole) / (targetRpm * jitter));
+            simState.ticks = (simState.ticks + periodTicks) & 0xffff;
+          }
+        }
+        handleRawPayload(encodeCscCrankPacket(simState.revs, simState.ticks), 'sim');
+      }, 1000);
+    });
+
+    // WakeLock
+    $('btnWake').addEventListener('click', async () => {
+      if (!('wakeLock' in navigator)) {
+        alert('此瀏覽器不支援 Wake Lock API，請在手機設定開啟「充電時螢幕不休眠」。');
+        return;
+      }
+      if (wakeLock) {
+        await wakeLock.release();
+        wakeLock = null;
+        $('badgeWake').textContent = 'WakeLock: 關閉';
+        $('badgeWake').className = 'badge';
+        $('btnWake').classList.remove('active');
+        return;
+      }
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        $('badgeWake').textContent = 'WakeLock: 鎖定中';
+        $('badgeWake').className = 'badge ok';
+        $('btnWake').classList.add('active');
+        wakeLock.addEventListener('release', () => {
+          wakeLock = null;
+          $('badgeWake').textContent = 'WakeLock: 已釋放';
+          $('badgeWake').className = 'badge warn';
+          $('btnWake').classList.remove('active');
+        });
+      } catch (err) {
+        alert(`WakeLock 失敗: ${err.message}`);
+      }
+    });
+
+    // Markers
+    document.querySelectorAll('[data-marker]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const marker = btn.dataset.marker;
+        const hostMs = Date.now();
+        const perfMs = Number(performance.now().toFixed(2));
+        pushRecord({ type: 'marker', marker, hostMs, perfMs });
+        $('lastMarker').textContent = `最新標記: ${marker}`;
+      });
+    });
+
+    // 20-second Sprint Audit button
+    $('btnSprint20').addEventListener('click', () => {
+      const hostMs = Date.now();
+      const perfMs = Number(performance.now().toFixed(2));
+      pipeline.startSprintAudit();
+      sprintEndMs = perfMs + 20_000;
+      pushRecord({ type: 'marker', marker: 'sprint_20s_start', hostMs, perfMs });
+      $('lastMarker').textContent = '🔥 20 秒衝刺計時中...';
+      $('sprintBanner').style.display = 'block';
+    });
+
+    // Download JSONL
+    $('btnDownload').addEventListener('click', () => {
+      const text = records.map((r) => JSON.stringify(r)).join('\n') + '\n';
+      const blob = new Blob([text], { type: 'application/x-ndjson' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      a.href = url;
+      a.download = `crankforge-da1605-${stamp}.jsonl`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // 60fps UI & Oscilloscope loop
+    const canvas = $('scope');
+    const ctx = canvas.getContext('2d');
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(rect.width * dpr));
+      canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function drawScope(nowMs) {
+      const rect = canvas.getBoundingClientRect();
+      const w = rect.width;
+      const h = rect.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // Grid lines: 40, 70, 100, 130 RPM (max 150)
+      const maxRpm = 150;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px system-ui';
+      ctx.lineWidth = 1;
+      for (const rpm of [40, 70, 100, 130]) {
+        const y = h - (rpm / maxRpm) * h;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+        ctx.fillText(`${rpm}`, 4, y - 3);
+      }
+
+      const windowMs = 30_000;
+      const t0 = nowMs - windowMs;
+
+      const plotLine = (key, color, lineWidth) => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < scopeHistory.length; i++) {
+          const p = scopeHistory[i];
+          if (p.t < t0) continue;
+          const x = ((p.t - t0) / windowMs) * w;
+          const y = h - (Math.min(p[key], maxRpm) / maxRpm) * h;
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      };
+
+      // Raw dots
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      for (let i = 0; i < scopeHistory.length; i += 6) {
+        const p = scopeHistory[i];
+        if (p.t < t0 || p.raw <= 0) continue;
+        const x = ((p.t - t0) / windowMs) * w;
+        const y = h - (Math.min(p.raw, maxRpm) / maxRpm) * h;
+        ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+      }
+
+      plotLine('ctrl', '#38e8ff', 2);
+      plotLine('hud', '#ffb84d', 2.2);
+    }
+
+    function loop() {
+      const nowMs = performance.now();
+      const snap = pipeline.tick(nowMs);
+
+      $('valHud').textContent = snap.rpmHud.toFixed(1);
+      $('valCtrl').textContent = snap.rpmCtrl.toFixed(1);
+      $('subRaw').textContent = `瞬時原始 ${snap.rpmRaw.toFixed(1)}`;
+      $('subSteady').textContent = `穩定度 ${Math.round(snap.steadiness * 100)}%`;
+
+      const st = snap.stats;
+      $('h0').textContent = st.deltaRevHist[0];
+      $('h1').textContent = st.deltaRevHist[1];
+      $('h2').textContent = st.deltaRevHist[2];
+      $('h3').textContent = st.deltaRevHist['3+'];
+      $('subGuards').textContent =
+        `尖峰擋截: ${st.impulseSpikesRejected} · 越界丟棄: ${st.outOfBoundsRejected} · 休眠重置: ${st.sleepResets}`;
+
+      if (connectedAtMs) {
+        const sec = Math.floor((Date.now() - connectedAtMs) / 1000);
+        const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        const ss = String(sec % 60).padStart(2, '0');
+        $('subUptime').textContent = `連線 ${mm}:${ss} · 斷 ${disconnectCount}`;
+      }
+
+      if (sprintEndMs !== null) {
+        const rem = Math.max(0, (sprintEndMs - nowMs) / 1000);
+        $('valSprint').textContent = snap.sprintAvgRpm.toFixed(1);
+        $('sprintBanner').textContent = `🔥 全力衝刺剩餘 ${rem.toFixed(1)} 秒 ｜ 原始均轉 ${snap.sprintAvgRpm.toFixed(1)} RPM`;
+        if (rem <= 0) {
+          const finalAvg = pipeline.endSprintAudit();
+          sprintEndMs = null;
+          pushRecord({
+            type: 'marker',
+            marker: 'sprint_20s_end',
+            sprintAvgRpm: Number(finalAvg.toFixed(2)),
+            hostMs: Date.now(),
+            perfMs: Number(nowMs.toFixed(2)),
+          });
+          $('sprintBanner').textContent = `✅ 20 秒衝刺完成！未濾波原始均轉：${finalAvg.toFixed(1)} RPM`;
+          $('lastMarker').textContent = `衝刺完成 (${finalAvg.toFixed(1)} RPM)`;
+        }
+      }
+
+      scopeHistory.push({ t: nowMs, raw: snap.rpmRaw, ctrl: snap.rpmCtrl, hud: snap.rpmHud });
+      while (scopeHistory.length > 0 && scopeHistory[0].t < nowMs - 32_000) {
+        scopeHistory.shift();
+      }
+      drawScope(nowMs);
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
