@@ -20,6 +20,7 @@ import { STAGES, getStageById, buildStageCourse } from './stages.js';
 import { EffortSpeed, targetWorldSpeed, CRUISE_WORLD_SPEED } from './effort-model.js';
 import { rehitTriggerDistances, computeRideGrade } from './ride-rules.js';
 import { ParkourEngine } from './parkour-physics.js';
+import { HapticFeedback } from './haptic-feedback.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
@@ -42,6 +43,7 @@ export class GrandTourGame {
     this.mapper = new GameplayMapper({ rpmBase: 74 });
     this.audio = new AudioEngine();
     this.renderer = new RoadWorldRenderer(ui.viewport);
+    this.haptics = new HapticFeedback();
     this.adapter = new SensorAdapter({
       onPacket: (pkt) => this._onSensorPacket(pkt),
       onStatus: (st) => this.ui.onSensorStatus(st),
@@ -272,6 +274,7 @@ export class GrandTourGame {
     this.rehitActive = false;
     this.rehitRemainSec = 0;
     this.rehitCompleted = 0;
+    this.rehitAchieved = 0;
     this.rehitPeakAvgRpm = 0;
     this.rehitOvercharge = false;
     this.rehitTriggers = rehitTriggerDistances(this.course.totalLength * stg.laps, stg.mechanics.rehitSprints);
@@ -394,6 +397,7 @@ export class GrandTourGame {
     this.rehitOvercharge = false;
     this.pipeline.startSprintAudit();
     this.audio.playSprintWarning();
+    this.haptics.pulse('sprint_start');
     this.renderer.triggerShake(0.45);
     this.ui.showToast('🔥 REHIT 20 秒全力衝刺啟動！拉高轉速突破 120% 基準！');
   }
@@ -406,6 +410,8 @@ export class GrandTourGame {
 
     const targetSprintRpm = (this.profile.rpmBase || 74) * 1.2;
     const achieved = rawAvg >= targetSprintRpm;
+    if (achieved) this.rehitAchieved++;
+    this.haptics.pulse(achieved ? 'sprint_done' : 'sprint_missed');
     const bonus = achieved ? 2000 : 800;
     this.score += bonus * this.feverTier;
     this.boostTimer = Math.max(this.boostTimer, 3.0);
@@ -585,9 +591,9 @@ export class GrandTourGame {
 
     this.laneOffset += (targetLane - this.laneOffset) * Math.min(1, dt * 4.5);
 
-    // 5. Player Physics (calibrated to personal RPM_base; disables min-speed floor in mud!)
+    // 5. Player speed from effort (personal RPM_base); mud is handled by the parkour engine
     // Effort speed keeps integrating while failing/rewinding, so after a rewind the rider is
-    // instantly back at the speed their current cadence earns (no 30 s re-acceleration).
+    // instantly back at the speed their current cadence earns (no slow re-acceleration).
     const phys = this.effort.step({
       rpm: effectiveRpm,
       rpmBase: this.profile.rpmBase || 74,
@@ -637,6 +643,7 @@ export class GrandTourGame {
     }
 
     for (const ev of pkRes.events) {
+      this.haptics.pulse(ev.type);
       if (ev.type === 'jump_launch') {
         this.audio.playFeverTrigger();
         this.ui.showToast(ev.willClear ? '🚀 起飛速度達標！騰空飛躍！' : '⚠️ 起飛速度偏低！');
@@ -736,6 +743,7 @@ export class GrandTourGame {
             const pts = 900 * this.feverTier;
             this.score += pts;
             this.audio.playFeverTrigger();
+            this.haptics.pulse('gate_perfect');
             this.renderer.triggerShake(0.4);
             this.renderer.spawnBurstAtPlayer(26);
             this.ui.showToast(`🎯 PERFECT 踏頻門！FEVER 升至 ${this.feverTier}× (+${pts})`);
@@ -805,7 +813,7 @@ export class GrandTourGame {
       rank: this.rank,
       hazardClears: this.parkourClears,
       hazardFails: this.parkourFails,
-      sprintsDone: this.rehitCompleted,
+      sprintsAchieved: this.rehitAchieved,
       sprintsPlanned: this.currentStage.mechanics.rehitSprints || 0,
     });
 

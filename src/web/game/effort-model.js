@@ -6,8 +6,8 @@
  * felt and a rewound rider cannot regain hazard speed before the hazard.
  *
  * Here speed is a direct, monotonic function of effort u = rpm / rpmBase, passed through an
- * asymmetric first-order lag. The lag is the game-side smoothing for the DA1605 (about one
- * notification per second, cadence wobble, multi-second RF gaps): a fast rise keeps the
+ * asymmetric first-order lag. The lag is the game-side smoothing for the DA1605 (sparse
+ * notifications, cadence wobble, RF gaps): a fast rise keeps the
  * game responsive, a slower fall keeps one late packet from punishing the rider.
  * Tuning evidence lives in tests/gameplay-curve.test.js ("speed feel").
  */

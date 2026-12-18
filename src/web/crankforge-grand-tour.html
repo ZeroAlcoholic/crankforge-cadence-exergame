@@ -821,6 +821,7 @@
     };
 
     const game = new GrandTourGame(ui);
+    if (DEBUG_HUD) window.__crankforge = game; // inspection hook for ?debug sessions only
     game.init();
 
     const cr10Row = $('cr10Row');
@@ -904,7 +905,7 @@
     function setSimRpm(v) {
       $('simSlider').value = String(v);
       $('simVal').textContent = String(v);
-      game.adapter.setVirtualRpm(v);
+      game.adapter.setVirtualTargetRpm(v);
     }
     $('simSlider').addEventListener('input', (e) => setSimRpm(Number(e.target.value)));
     $('btnSimSlow').addEventListener('click', () => setSimRpm(35));

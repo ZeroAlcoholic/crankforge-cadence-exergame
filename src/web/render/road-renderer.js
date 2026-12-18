@@ -19,6 +19,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { highTrackDeckY } from '../game/parkour-physics.js';
 
 const ROAD_HALF_WIDTH = 4.0;
 const CURB_WIDTH = 0.65;
@@ -53,6 +54,7 @@ export class RoadWorldRenderer {
 
     this.bloomEnabled = true;
     this.shakeIntensity = 0;
+    this._camYOff = 0;
     this.crankPulse = 0;
 
     // Reusable scratch vectors (zero per-frame GC)
@@ -226,7 +228,11 @@ export class RoadWorldRenderer {
     this.hemiLight.groundColor.setHex(cfg.hemiGround);
     this.renderer.toneMappingExposure = cfg.exposure;
     this.bloomPass.strength = cfg.bloomStrength;
-    if (this.headlight) this.headlight.intensity = cfg.isNight ? 8.5 : 0;
+    // Optional per-stage overrides; every stage resets them so one stage's look never leaks into the next.
+    this.bloomPass.threshold = cfg.bloomThreshold ?? 0.85;
+    this.hemiLight.intensity = cfg.hemiIntensity ?? 1.0;
+    this.scene.environmentIntensity = cfg.envIntensity ?? 1.0;
+    if (this.headlight) this.headlight.intensity = cfg.isNight ? (cfg.headlightIntensity ?? 8.5) : 0;
 
     // Remove previous stage geometry cleanly
     if (this.worldGroup) {
@@ -244,6 +250,8 @@ export class RoadWorldRenderer {
     this.gateMeshes = [];
     this.barrierMeshes = [];
     this.collapseWall = null;
+    this._camYOff = 0;
+    this._airCamBlend = 0;
     this._camInitialized = false;
 
     onProgress?.(`建構【${cfg.name}】3D 賽道與真實場景模型...`);
@@ -686,16 +694,17 @@ export class RoadWorldRenderer {
 
         // 2. Optional Sonic-Style High-Track Skybridge Shortcut!
         if (h.hasHighTrack && h.highTrackEndM) {
-          const steps = 20;
+          const steps = 48;
           const bPos = [], bUv = [], bIdx = [];
           const deckY = h.highTrackY || 4.5;
           for (let i = 0; i <= steps; i++) {
             const t = i / steps;
             const s = h.endM + t * (h.highTrackEndM - h.endM);
             const f = this.course.sampleAtDistance(s);
+            const dy = highTrackDeckY(h, s); // same profile the car rides on
             const l = f.pos.clone().addScaledVector(f.right, -ROAD_HALF_WIDTH * 0.78);
             const r = f.pos.clone().addScaledVector(f.right, ROAD_HALF_WIDTH * 0.78);
-            bPos.push(l.x, l.y + deckY, l.z, r.x, r.y + deckY, r.z);
+            bPos.push(l.x, l.y + dy, l.z, r.x, r.y + dy, r.z);
             bUv.push(0, t * 8, 1, t * 8);
             if (i < steps) {
               const a = i * 2;
@@ -714,13 +723,15 @@ export class RoadWorldRenderer {
           this.worldGroup.add(bMesh);
 
           // Structural support pillars underneath the Sonic High-Track skybridge (no floating deck!)
-          const pillarGeo = new THREE.CylinderGeometry(0.28, 0.36, deckY + 1.0, 6);
           for (let ps = h.endM + 6; ps <= h.highTrackEndM - 4; ps += 22) {
+            const py = highTrackDeckY(h, ps);
+            if (py < 1.2) continue; // the descent ramp rests on the road
+            const pillarGeo = new THREE.CylinderGeometry(0.28, 0.36, py + 1.0, 6);
             const pf = this.course.sampleAtDistance(ps);
             for (const side of [-1, 1]) {
               const pMesh = new THREE.Mesh(pillarGeo, woodMat);
               pMesh.position.copy(pf.pos).addScaledVector(pf.right, side * (ROAD_HALF_WIDTH * 0.72));
-              pMesh.position.y += (deckY - 0.5) * 0.5;
+              pMesh.position.y += (py - 0.5) * 0.5;
               pMesh.userData.stageOwned = true;
               this.worldGroup.add(pMesh);
             }
@@ -1227,11 +1238,17 @@ export class RoadWorldRenderer {
     const camBack = 5.3 + speedRatio * 1.15 - this.crankPulse * 0.25 + this._airCamBlend * 2.6;
     const camHeight = 1.95 - Math.max(-0.08, Math.min(0.08, f.grade)) * 3.5 + this._airCamBlend * 1.35;
 
-    // Keep camera above cliff edge watching the car fall if player failed a gap jump!
+    // The camera follows the car's height slowly while it is airborne, so a jump visibly lifts
+    // the car in the frame. Following it at the same rate kept the car fixed on screen and a jump looked like
+    // driving on flat road. On the ground (ramp, bridge deck) it catches up quickly.
+    const yOff = state.yOffset || 0;
+    const camYRate = state.airborne ? 1.6 : 6;
+    this._camYOff += (yOff - this._camYOff) * Math.min(1, dt * camYRate);
+    const roadY = pp.y - yOff;
     const camBaseY =
-      state.parkourState === 'failing' && state.yOffset < -0.5
-        ? pp.y - state.yOffset + 2.6
-        : pp.y;
+      state.parkourState === 'failing' && yOff < -0.5
+        ? roadY + 2.6 // keep watching from the cliff edge while the car falls
+        : roadY + Math.max(0, this._camYOff);
 
     this._camPos
       .set(pp.x, camBaseY, pp.z)
@@ -1242,7 +1259,7 @@ export class RoadWorldRenderer {
     if (state.parkourState === 'failing' && state.yOffset < -0.5) {
       this._camLook.copy(pp);
     } else {
-      this._camLook.copy(lookAhead.pos).addScaledVector(lookAhead.up, 1.0 + (state.yOffset || 0) * 0.35);
+      this._camLook.copy(lookAhead.pos).addScaledVector(lookAhead.up, 1.0 + Math.max(0, this._camYOff) * 0.8);
     }
 
     if (!this._camInitialized) {

@@ -18,6 +18,27 @@ export const MUD_CARRY_RATIO = 0.7;
 /** Stuck when mud speed stays below this share of the hazard requirement. */
 export const MUD_STUCK_RATIO = 0.62;
 export const MUD_STUCK_SEC = 1.6;
+/** A clearing jump lands this far past the far edge, whatever the launch speed. */
+export const LANDING_MARGIN_M = 3;
+/** High-route jump apex sits this far above the bridge deck: a hop onto it, not a fly-over. */
+export const HIGH_APEX_CLEARANCE_M = 1.0;
+/** Length of the slope that brings the high bridge back down to the road. */
+export const HIGH_TRACK_DESCENT_M = 48;
+
+/**
+ * Height of the high-route bridge deck above the road at distance s. Physics and renderer
+ * both use this, so the car always sits on the drawn deck. The end eases down to the road
+ * (a ramp, not a ledge).
+ */
+export function highTrackDeckY(h, s) {
+  const deck = h.highTrackY || 4.5;
+  const end = h.highTrackEndM || h.endM + 140;
+  if (s < h.endM || s > end) return 0;
+  const descStart = Math.max(h.endM, end - HIGH_TRACK_DESCENT_M);
+  if (s <= descStart) return deck;
+  const t = (s - descStart) / (end - descStart);
+  return deck * (1 - t * t * (3 - 2 * t));
+}
 
 /**
  * Kyle Pittman (GDC 2016) asymmetric jump parabola accounting for ramp launch height.
@@ -99,6 +120,7 @@ export class ParkourEngine {
     this.activeGap = null;
     this.onHighTrack = false;
     this.highTrackEndM = 0;
+    this.highGap = null;
 
     this.inMud = false;
     this.mudSpeed = 0;
@@ -144,7 +166,7 @@ export class ParkourEngine {
       grade
     );
     const highSpeed = nearest.highMult
-      ? calibrateRequiredSpeed(this.baseWorldSpeedMs, nearest.highMult, nearest.failedCount, grade)
+      ? calibrateRequiredSpeed(this.baseWorldSpeedMs, nearest.highMult, 0, grade)
       : null;
 
     return {
@@ -170,6 +192,9 @@ export class ParkourEngine {
     this.mudHazardId = null;
     this.mudStuckSec = 0;
     this.activeCollapse = null;
+    this.onHighTrack = false;
+    this.highGap = null;
+    this.highTrackEndM = 0;
   }
 
   step({ distanceM, worldSpeedMs, grade = 0, dt }) {
@@ -242,13 +267,21 @@ export class ParkourEngine {
       };
     }
 
-    // 3. Exit High-Track shortcut smoothly
-    if (this.onHighTrack && distanceM >= this.highTrackEndM) {
-      this.onHighTrack = false;
-      this.airborne = true;
-      this.vy = 0;
-      this.activeJumpArc = computeJumpArc(1.5, 0.3, 1.8, this.yOffset);
-      events.push({ type: 'high_track_exit' });
+    // 3. Ride the high bridge deck (including its descent ramp) back onto the road
+    if (this.onHighTrack && !this.airborne && this.highGap) {
+      if (distanceM >= this.highTrackEndM) {
+        // Lower-road hazards under the bridge were skipped, not beaten: close them without
+        // a clear event, so they give no points, toast or buzz.
+        for (const lh of this.hazards) {
+          if (lh.lowerOnly && lh.startM >= this.highGap.endM && lh.endM <= this.highTrackEndM) lh.cleared = true;
+        }
+        this.onHighTrack = false;
+        this.highGap = null;
+        this.yOffset = 0;
+        events.push({ type: 'high_track_exit' });
+      } else {
+        this.yOffset = highTrackDeckY(this.highGap, Math.max(distanceM, this.highGap.endM));
+      }
     }
 
     // 4. Airborne Integration
@@ -274,7 +307,10 @@ export class ParkourEngine {
         }
 
         // Clean landing on High-Track or Main Road
-        const canSnapHigh = this.onHighTrack && distanceM >= gap.endM - 1.0 && this.vy <= 0 && this.yOffset <= deckY + 0.7;
+        // The car must still be near deck height: one that has dropped well below it falls on
+        // and is judged by the fall check instead of being pulled back up.
+        const canSnapHigh = this.onHighTrack && distanceM >= gap.endM - 1.0 && this.vy <= 0 &&
+          this.yOffset <= deckY + 0.7 && this.yOffset >= deckY - 0.5;
         const canSnapMain = !this.onHighTrack && distanceM >= gap.endM - 1.5 && this.yOffset <= 0;
         if (canSnapHigh || canSnapMain) {
           this.yOffset = deckY;
@@ -313,27 +349,40 @@ export class ParkourEngine {
         } else if (distanceM >= h.startM && distanceM < h.endM) {
           const gapW = h.endM - h.startM;
           const reqSpeed = calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.12, h.failedCount, grade);
+          // The high route is a reward for effort: fail easing and the assist never apply.
           const highSpeed = h.highMult
-            ? calibrateRequiredSpeed(this.baseWorldSpeedMs, h.highMult, h.failedCount, grade)
+            ? calibrateRequiredSpeed(this.baseWorldSpeedMs, h.highMult, 0, grade)
             : Infinity;
 
-          // Exact launch-height-aware air time so speed === reqSpeed lands cleanly on far cliff!
-          const targetAirTime = gapW / Math.max(8, reqSpeed);
-          const extraRise = h.hasHighTrack ? Math.max(3.4, (h.highTrackY || 4.5) - rampH + 1.6) : 3.2;
-          this.activeJumpArc = solveJumpArcForAirTime(rampH, extraRise, targetAirTime, 1.8);
+          const willClear = worldSpeedMs >= reqSpeed;
+          const goHigh = willClear && h.hasHighTrack && worldSpeedMs >= highSpeed;
+          // Air time from the ACTUAL launch speed, so a clearing car lands just past the far
+          // edge. Timing it from the required speed made fast riders sail far past the edge
+          // and hover above the high deck. A car below the requirement keeps the required
+          // timing, so it comes down short of the far edge.
+          const targetAirTime = willClear
+            ? (gapW + LANDING_MARGIN_M) / Math.max(8, worldSpeedMs)
+            : gapW / Math.max(8, reqSpeed);
+          if (goHigh) {
+            // Land on the deck: solve the arc relative to deck height.
+            const deck = h.highTrackY || 4.5;
+            this.activeJumpArc = solveJumpArcForAirTime(
+              rampH - deck, deck - rampH + HIGH_APEX_CLEARANCE_M, targetAirTime, 1.8
+            );
+            this.onHighTrack = true;
+            this.highGap = h;
+            this.highTrackEndM = h.highTrackEndM || h.endM + 140;
+          } else {
+            this.onHighTrack = false;
+            this.highGap = null;
+            this.activeJumpArc = solveJumpArcForAirTime(rampH, 3.2, targetAirTime, 1.8);
+          }
           this.yOffset = rampH;
           this.vy = this.activeJumpArc.vy0;
           this.airborne = true;
           this.activeGap = h;
-
-          if (h.hasHighTrack && worldSpeedMs >= highSpeed) {
-            this.onHighTrack = true;
-            this.highTrackEndM = h.highTrackEndM || h.endM + 140;
-          }
-          if (worldSpeedMs >= reqSpeed) {
-            this.slowMoSec = 0.28;
-          }
-          events.push({ type: 'jump_launch', hazard: h, willClear: worldSpeedMs >= reqSpeed });
+          if (willClear) this.slowMoSec = 0.28;
+          events.push({ type: 'jump_launch', hazard: h, willClear, high: goHigh });
         }
       }
 

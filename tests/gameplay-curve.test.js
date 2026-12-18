@@ -40,6 +40,7 @@ for (const stage of STAGES) {
   test(`${stage.id}: baseline rider finishes cleanly mid-pack`, () => {
     const r = ride(stage, 'steadyBase');
     assert.equal(r.finished, true);
+    assert.equal(r.sprintsAchieved, 0, 'not sprinting must not count as a met sprint');
     assert.ok(r.fails <= 2, `fails ${r.fails} ${JSON.stringify(r.failsByHazard)}`);
     assert.ok(r.rank >= 2 && r.rank <= 4, `baseline rank ${r.rank} (should neither win nor be last)`);
     assert.equal(r.sprintsDone, r.sprintsPlanned);
@@ -51,7 +52,7 @@ for (const stage of STAGES) {
     assert.equal(a.finished, true);
     assert.ok(a.rank <= 2, `attentive rank ${a.rank}`);
     assert.ok(a.fails <= 1, `attentive fails ${a.fails}`);
-    assert.equal(a.sprintsDone, a.sprintsPlanned);
+    assert.equal(a.sprintsAchieved, a.sprintsPlanned, 'every sprint must hit its target');
     assert.ok(a.timeSec < b.timeSec * 0.95, `effort must pay: ${a.timeSec.toFixed(0)}s vs ${b.timeSec.toFixed(0)}s`);
   });
 
@@ -99,7 +100,7 @@ test('speed feel: DA1605 at 1 Hz -> world speed responds in < 4.5 s and stays st
 });
 
 test('grading rewards a clean ride and is not bought with fail-loop points', () => {
-  assert.equal(computeRideGrade({ rank: 1, hazardClears: 6, hazardFails: 0, sprintsDone: 2, sprintsPlanned: 2 }), 'S');
-  assert.equal(computeRideGrade({ rank: 1, hazardClears: 6, hazardFails: 0, sprintsDone: 1, sprintsPlanned: 2 }), 'A');
-  assert.equal(computeRideGrade({ rank: 6, hazardClears: 2, hazardFails: 9, sprintsDone: 0, sprintsPlanned: 1 }), 'C');
+  assert.equal(computeRideGrade({ rank: 1, hazardClears: 6, hazardFails: 0, sprintsAchieved: 2, sprintsPlanned: 2 }), 'S');
+  assert.equal(computeRideGrade({ rank: 1, hazardClears: 6, hazardFails: 0, sprintsAchieved: 1, sprintsPlanned: 2 }), 'A');
+  assert.equal(computeRideGrade({ rank: 6, hazardClears: 2, hazardFails: 9, sprintsAchieved: 0, sprintsPlanned: 1 }), 'C');
 });

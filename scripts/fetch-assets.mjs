@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { embedExternalImages } from './glb-embed-textures.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ASSETS_DIR = path.resolve(__dirname, '..', 'src', 'web', 'assets');
@@ -22,7 +23,7 @@ fs.mkdirSync(path.join(ASSETS_DIR, 'textures'), { recursive: true });
 fs.mkdirSync(path.join(ASSETS_DIR, 'models'), { recursive: true });
 fs.mkdirSync(TMP_DIR, { recursive: true });
 
-const HEADERS = { 'User-Agent': 'CRANKFORGE-Exergame/2.0 (local dev asset fetch)' };
+const HEADERS = { 'User-Agent': 'Mozilla/5.0 (CRANKFORGE asset fetch)' };
 
 async function fetchJson(url) {
   const res = await fetch(url, { headers: HEADERS });
@@ -181,7 +182,13 @@ async function fetchKenneyKit(name, pageUrl, wantedFiles) {
 
     if (!fs.existsSync(extractDir)) {
       fs.mkdirSync(extractDir, { recursive: true });
-      execSync(`tar -xf "${zipPath}" -C "${extractDir}"`, { stdio: 'inherit' });
+      // Windows tar cannot read zip archives; use the platform-neutral extractor.
+      try {
+        execSync('python -c "import zipfile"', { stdio: 'ignore' });
+      } catch {
+        throw new Error('python is required to unpack Kenney zip archives; install Python 3 and put it on PATH');
+      }
+      execSync(`python -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "${zipPath}" "${extractDir}"`, { stdio: 'inherit' });
     }
 
     const allGlbs = [];
@@ -200,7 +207,9 @@ async function fetchKenneyKit(name, pageUrl, wantedFiles) {
       if (match) {
         const dest = path.join(ASSETS_DIR, 'models', targetName);
         fs.copyFileSync(match, dest);
-        console.log(`  [copied] ${path.basename(match)} -> models/${targetName}`);
+        // Kits share one models folder but each has its own Textures/colormap.png.
+        const n = embedExternalImages(dest, path.join(path.dirname(match), 'Textures'));
+        console.log(`  [copied] ${path.basename(match)} -> models/${targetName}${n ? ` (+${n} texture embedded)` : ''}`);
       } else {
         console.warn(`  [miss]   no match for ${targetName} (${pattern})`);
       }

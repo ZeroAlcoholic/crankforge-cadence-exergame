@@ -25,10 +25,10 @@ export function rehitTriggerDistances(raceLengthM, sprints) {
  * Grade from what the rider did, not from raw points: points accrue over time, so grading
  * on points lets a long fail loop outscore a clean finish.
  */
-export function computeRideGrade({ rank, hazardClears, hazardFails, sprintsDone, sprintsPlanned }) {
+export function computeRideGrade({ rank, hazardClears, hazardFails, sprintsAchieved, sprintsPlanned }) {
   const attempts = hazardClears + hazardFails;
   const clearRate = attempts > 0 ? hazardClears / attempts : 1;
-  const sprintsOk = sprintsDone >= sprintsPlanned;
+  const sprintsOk = sprintsAchieved >= sprintsPlanned;
   if (rank === 1 && clearRate >= 0.85 && sprintsOk) return 'S';
   if (rank <= 3 && clearRate >= 0.6) return 'A';
   if (rank >= 5 && clearRate < 0.4) return 'C';

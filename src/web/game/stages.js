@@ -185,12 +185,18 @@ export const STAGES = [
     fogColor: 0x11172b,
     fogDensity: 0.0028,
     sunColor: 0x7dd3fc,
-    sunIntensity: 1.35,
+    sunIntensity: 0.9,
     sunPos: [40, 65, -70],
     hemiSky: 0x4f46e5,
     hemiGround: 0x1e1b4b,
-    exposure: 1.25,
-    bloomStrength: 0.62, // Vivid real HDRI & neon glow!
+    // Night readability: only true light sources (neon, lamps, HDRI highlights) may bloom.
+    // A low threshold or strong bloom turns the whole frame milky white on phone screens.
+    exposure: 0.95,
+    bloomStrength: 0.4,
+    bloomThreshold: 0.95,
+    hemiIntensity: 0.55,
+    envIntensity: 0.55,
+    headlightIntensity: 2.5,
     isNight: true,
     sceneryStyle: 'neon_city',
     mechanics: {

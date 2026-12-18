@@ -153,3 +153,126 @@ test('Uphill slope compensation relaxes required speed fairly on steep climbs', 
   const uphillReq = calibrateRequiredSpeed(18.2, 1.15, 0, 0.07);
   assert.ok(uphillReq < flatReq && uphillReq >= flatReq * 0.9);
 });
+
+// --- Jump feel: the landing point follows the actual launch speed ---
+import { highTrackDeckY, LANDING_MARGIN_M, HIGH_APEX_CLEARANCE_M } from '../src/web/game/parkour-physics.js';
+
+function flyGap(gap, speed, { base = 20, maxSteps = 900 } = {}) {
+  const eng = new ParkourEngine([gap], { baseWorldSpeedMs: base });
+  let d = gap.startM - 25;
+  const track = [];
+  let landedAt = null, landedHigh = false, failed = false, maxY = 0;
+  for (let i = 0; i < maxSteps; i++) {
+    const dt = 1 / 60;
+    const res = eng.step({ distanceM: d, worldSpeedMs: speed, dt });
+    if (res.events.some((e) => e.type === 'fail')) { failed = true; break; }
+    const ev = res.events.find((e) => e.type === 'gap_clear' || e.type === 'gap_high_clear');
+    if (ev && landedAt === null) { landedAt = res.distanceM; landedHigh = ev.type === 'gap_high_clear'; }
+    if (res.airborne) maxY = Math.max(maxY, res.yOffset);
+    track.push([res.distanceM, res.yOffset]);
+    d = res.distanceM + speed * dt * res.timeScale;
+  }
+  return { landedAt, landedHigh, failed, maxY, track };
+}
+
+test('Fast clearing jump lands just past the far edge, not far beyond it', () => {
+  const gap = { id: 'g', type: 'gap', startM: 300, endM: 338, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.0 };
+  for (const speed of [21, 26, 32]) {
+    const r = flyGap(gap, speed);
+    assert.equal(r.failed, false, `speed ${speed} should clear`);
+    assert.ok(r.landedAt >= gap.endM - 1.5 && r.landedAt <= gap.endM + LANDING_MARGIN_M + 2,
+      `speed ${speed}: landed at ${r.landedAt?.toFixed(1)}`);
+  }
+  // Too slow still comes down inside the gap.
+  assert.equal(flyGap(gap, 15).failed, true);
+});
+
+test('High route: hop onto the deck, ride it, then roll down a ramp onto the road', () => {
+  const gap = {
+    id: 'gh', type: 'gap', startM: 920, endM: 958, rampLengthM: 20, rampHeightM: 2.8,
+    speedMult: 1.0, highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1140,
+  };
+  const r = flyGap(gap, 30, { maxSteps: 1200 });
+  assert.equal(r.landedHigh, true);
+  assert.ok(r.landedAt <= gap.endM + LANDING_MARGIN_M + 2, `landed at ${r.landedAt}`);
+  assert.ok(r.maxY <= gap.highTrackY + HIGH_APEX_CLEARANCE_M + 0.2, `apex ${r.maxY.toFixed(2)} flies over the deck`);
+  // After landing: height equals the drawn deck profile and never drops abruptly.
+  const after = r.track.filter(([d]) => d > r.landedAt + 0.5 && d < gap.highTrackEndM + 20);
+  let maxStep = 0;
+  for (let i = 1; i < after.length; i++) {
+    const [d, y] = after[i];
+    assert.ok(Math.abs(y - highTrackDeckY(gap, d)) < 1e-6 || d >= gap.highTrackEndM, `off-deck at ${d}`);
+    maxStep = Math.max(maxStep, Math.abs(y - after[i - 1][1]) / Math.max(1e-6, d - after[i - 1][0]));
+  }
+  assert.ok(maxStep < 0.2, `descent too steep: ${maxStep.toFixed(2)} m/m`);
+  assert.equal(after[after.length - 1][1], 0, 'back on the road');
+  // Not fast enough for the high route -> normal landing on the road.
+  const low = flyGap(gap, 21);
+  assert.equal(low.landedHigh, false);
+  assert.equal(low.failed, false);
+});
+
+test('Assist after repeated fails never hands out the high route', () => {
+  const gap = {
+    id: 'ga', type: 'gap', startM: 300, endM: 338, rampLengthM: 20, rampHeightM: 2.8,
+    speedMult: 1.0, highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 500,
+  };
+  const eng = new ParkourEngine([gap], { baseWorldSpeedMs: 20 });
+  eng.hazards[0].failedCount = 5; // assist active
+  let d = 270, high = false, cleared = false;
+  for (let i = 0; i < 600 && !cleared; i++) {
+    const res = eng.step({ distanceM: d, worldSpeedMs: 12, dt: 1 / 60 });
+    if (res.events.some((e) => e.type === 'gap_high_clear')) high = true;
+    if (res.events.some((e) => e.type === 'gap_clear' || e.type === 'gap_high_clear')) cleared = true;
+    d = res.distanceM + 12 * (1 / 60) * res.timeScale;
+  }
+  assert.equal(cleared, true, 'assist lets the rider across');
+  assert.equal(high, false, 'but only on the normal route');
+});
+
+// --- High-route state must not leak across a failure, and skipped lower hazards give nothing ---
+function highGapWithMud() {
+  return [
+    { id: 'gh', type: 'gap', startM: 300, endM: 338, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.0,
+      highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 520 },
+    { id: 'mu', type: 'mud', startM: 400, endM: 440, speedMult: 0.9, lowerOnly: true },
+  ];
+}
+
+function drive(eng, startD, speedFn, steps) {
+  let d = startD;
+  const evs = [];
+  const ys = [];
+  for (let i = 0; i < steps; i++) {
+    const v = speedFn(d, i);
+    const r = eng.step({ distanceM: d, worldSpeedMs: v, dt: 1 / 60 });
+    for (const e of r.events) evs.push({ ...e, d: r.distanceM });
+    ys.push([r.distanceM, r.yOffset, r.onHighTrack]);
+    d = r.distanceM + v * (1 / 60) * r.timeScale;
+  }
+  return { evs, ys, d };
+}
+
+test('High route: skipped lower-road mud gives no clear event; deck has no dip at the landing edge', () => {
+  const eng = new ParkourEngine(highGapWithMud(), { baseWorldSpeedMs: 20 });
+  const { evs, ys } = drive(eng, 270, () => 30, 900);
+  assert.ok(evs.some((e) => e.type === 'gap_high_clear'));
+  assert.equal(evs.filter((e) => e.type === 'mud_clear').length, 0, 'mud under the bridge was skipped, not beaten');
+  assert.equal(eng.hazards[1].cleared, true, 'and it is settled, so it never fires later');
+  const landIdx = ys.findIndex(([, , high], i) => i > 0 && high && ys[i - 1][1] !== ys[i][1] && ys[i][1] === 4.8);
+  const after = ys.slice(Math.max(0, landIdx), landIdx + 30);
+  assert.ok(after.every(([, y]) => y > 4), 'no one-frame drop to the road right after landing');
+});
+
+test('High route chosen, then rider stops mid-air: fail resets the route; retry on the low road scores a low clear', () => {
+  const eng = new ParkourEngine(highGapWithMud(), { baseWorldSpeedMs: 20 });
+  // Fast to the lip, then nearly stop in the air -> falls into the gap.
+  const first = drive(eng, 270, (d) => (d < 306 ? 30 : 2), 400);
+  assert.ok(first.evs.some((e) => e.type === 'jump_launch' && e.high), 'high route was chosen at launch');
+  assert.ok(first.evs.some((e) => e.type === 'fail' && e.reason === 'fell_in_gap'), 'falls in');
+  assert.equal(eng.onHighTrack, false);
+  // Wait out the rewind, then retry at a speed that clears only the low route.
+  const second = drive(eng, first.d, () => 21, 900);
+  assert.ok(second.evs.some((e) => e.type === 'gap_clear'), 'low clear on retry');
+  assert.equal(second.evs.filter((e) => e.type === 'gap_high_clear').length, 0, 'never pulled onto the deck');
+});
