@@ -21,6 +21,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { highTrackDeckY } from '../game/parkour-physics.js';
 import { RidePickupMeshes } from './ride-pickup-meshes.js';
+import { ExhaustFlames } from './exhaust-flames.js';
 
 const ROAD_HALF_WIDTH = 4.0;
 const CURB_WIDTH = 0.65;
@@ -969,22 +970,7 @@ export class RoadWorldRenderer {
       this.playerGroup.add(m);
     }
 
-    // Reactive Turbo Exhaust Flames
-    const flameGeo = new THREE.ConeGeometry(0.16, 1.4, 8, 1, true);
-    flameGeo.rotateX(-Math.PI / 2);
-    flameGeo.translate(0, 0, -0.7);
-    this.flameMat = new THREE.MeshBasicMaterial({
-      color: 0x38e8ff,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.flameL = new THREE.Mesh(flameGeo, this.flameMat);
-    this.flameR = new THREE.Mesh(flameGeo, this.flameMat);
-    this.flameL.position.set(-0.36, 0.36, -2.15);
-    this.flameR.position.set(0.36, 0.36, -2.15);
-    this.playerGroup.add(this.flameL, this.flameR);
+    this.exhaust = new ExhaustFlames(this.playerGroup);
 
     // Diegetic Kinetic Ramming Shield (lights up on nose of Ferrari when speed meets upcoming hazard!)
     const shieldGeo = new THREE.SphereGeometry(1.55, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55);
@@ -1194,14 +1180,8 @@ export class RoadWorldRenderer {
 
     this.crankPulse = Math.max(0, this.crankPulse - dt * 3.8);
     const isNitro = state.nitroActive || state.boostTimer > 0;
-    const isFever = (state.feverTier || 1) >= 3;
-    this.flameMat.color.setHex(isNitro ? 0xffb703 : isFever ? 0xf43f5e : 0x38e8ff);
-    const flameScale =
-      state.speedMs > 2
-        ? 0.4 + (state.speedMs / 36) * 1.0 + this.crankPulse * 0.8 + (isNitro ? 1.1 : 0)
-        : 0.01;
-    this.flameL.scale.set(1, 1, flameScale);
-    this.flameR.scale.set(1, 1, flameScale);
+    const moving = state.speedMs > 2;
+    this.exhaust?.update(dt, nowSec, { nitro: moving && Boolean(state.nitroActive), boost: moving && state.boostTimer > 0 });
 
     // Place Rivals & Drafting Tether
     let draftTargetPos = null;
