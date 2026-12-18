@@ -18,17 +18,17 @@ import { SensorAdapter } from '../adapters/sensor-adapter.js';
 import { AudioEngine } from '../audio/audio-engine.js';
 import { STAGES, getStageById, buildStageCourse } from './stages.js';
 import { EffortSpeed, targetWorldSpeed, CRUISE_WORLD_SPEED } from './effort-model.js';
-import { rehitTriggerDistances, computeRideGrade } from './ride-rules.js';
+import { rehitTriggerDistances, computeRideGrade, REHIT_DURATION_SEC, GATE_CUE_M } from './ride-rules.js';
 import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
+import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand } from './ride-events-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
 const WORLD_SPEED_SCALE = 1.9;
 const AUTO_PAUSE_IDLE_SEC = 6.0;
-const REHIT_DURATION_SEC = 20.0;
 const SLINGSHOT_CHARGE_SEC = 3.0;
 // Rivals ride the same effort curve, slightly below 1 so a rider at their own baseline
 // can reel in the field with clean hazard runs.
@@ -323,7 +323,8 @@ export class GrandTourGame {
     this._cruiseRpmSamples = 0;
     this.minFps = 60;
 
-    const starts = [260, 190, 130, 80, 35];
+    // Head starts grow with the course: the rider's edge over the field builds up per metre.
+    const starts = [260, 190, 130, 80, 35].map((m) => m * (stg.courseStretch || 1));
     const base = this.profile.rpmBase || 74;
     const offsets = stg.rivalBaseOffset || [-8, -4, 0, 4, 8];
     this.rivals.forEach((r, i) => {
@@ -347,6 +348,7 @@ export class GrandTourGame {
       activeCollapse: null, state: 'running', failReason: null,
     };
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
+    startRideEvents(this);
 
     this.audio.start();
     this.ui.onPhaseChange('playing');
@@ -524,7 +526,7 @@ export class GrandTourGame {
     }
 
     // 2. GameplayMapper Target Band + Fever Economy
-    const activeBand = this.rehitActive ? [1.15, 1.85] : seg.targetBand;
+    const activeBand = this.rehitActive ? [1.15, 1.85] : pickupBand(this, seg.targetBand);
     const mapOut = this.mapper.step({ rpmCtrl: effectiveRpm, dt, targetBand: activeBand });
     this.inTargetBand = mapOut.inTargetBandEffective;
 
@@ -667,6 +669,7 @@ export class GrandTourGame {
       this.totalDistanceM = pkRes.distanceM;
     }
     this.speedMs = Math.max(0, this.worldSpeedMs / WORLD_SPEED_SCALE);
+    stepRideEvents(this, dt, roadFrame.grade);
     this.parkourTelegraph = this.parkour.getTelegraph(this.totalDistanceM, this.worldSpeedMs, roadFrame.grade);
 
     // Tactile Audio Cue: crisp chime the instant rider hits target speed for an upcoming hazard!
@@ -686,6 +689,8 @@ export class GrandTourGame {
 
     for (const ev of pkRes.events) {
       this.haptics.pulse(ev.type);
+      if (ev.type === 'fail') noteCombo(this, false);
+      else if (/_clear$|_smash$|_escape$/.test(ev.type)) noteCombo(this, true);
       if (ev.type === 'jump_launch') {
         this.audio.playFeverTrigger();
         this.ui.showToast(ev.willClear ? '🚀 起飛速度達標！騰空飛躍！' : '⚠️ 起飛速度偏低！');
@@ -786,10 +791,12 @@ export class GrandTourGame {
             this.score += pts;
             this.audio.playFeverTrigger();
             this.haptics.pulse('gate_perfect');
+            noteCombo(this, true);
             this.renderer.triggerShake(0.4);
             this.renderer.spawnBurstAtPlayer(26);
             this.ui.showToast(`🎯 PERFECT 踏頻門！FEVER 升至 ${this.feverTier}× (+${pts})`);
           } else {
+            noteCombo(this, false);
             this.ui.showToast('⚠️ 錯過節奏門區間，穩住目標踏頻再戰下一道！');
           }
         }
@@ -876,6 +883,9 @@ export class GrandTourGame {
       gatesCleared: this.gatesCleared,
       sprintRawAvg: Number(this.rehitPeakAvgRpm.toFixed(1)),
       nextRpmBase,
+      collect: this.haul
+        ? { flags: this.haul.flags, medals: this.haul.medals, paintsUnlocked: this.haul.paintsUnlocked, carPaint: this.carPaint }
+        : null,
     });
     this.lastRideId = saved.rideId;
     // Keep playing this session on the locked baseline; the stored profile already holds the next one.
@@ -912,6 +922,8 @@ export class GrandTourGame {
       unlock,
       avgFps: Math.round(this.fps),
       minFps: Math.round(this.minFps),
+      haul: this.haul,
+      maxCombo: this.maxCombo,
       session: {
         activeSec: this.session.activeSec,
         stagesDone: this.session.stagesDone,
@@ -991,6 +1003,7 @@ export class GrandTourGame {
       isReady: Boolean(this.parkourTelegraph?.isReady),
       isHighReady: Boolean(this.parkourTelegraph?.isHighReady),
       activeCollapse: this.parkourOut.activeCollapse,
+      ridePickups: this.phase === 'playing' ? this.rideEvents?.pickups : null,
       drafting: this.drafting,
       nitroActive: this.nitroTimer > 0,
       boostTimer: this.boostTimer,
@@ -1026,7 +1039,7 @@ export class GrandTourGame {
       segName: curFrame.segment.name,
       cueText: this.rehitActive
         ? `🔥 REHIT 全力衝刺！剩餘 ${Math.ceil(this.rehitRemainSec)} 秒 — 衝破 ${Math.round(base * 1.2)} RPM！`
-        : nextGateDist < 120
+        : nextGateDist < GATE_CUE_M
         ? `🎯 前方 ${Math.round(nextGateDist)}m【踏頻節奏門】！保持 ${Math.round(activeBand[0] * base)}–${Math.round(activeBand[1] * base)} RPM 穿門！`
         : cue.text,
       isTelegraph: this.rehitActive || nextGateDist < 90 || cue.isTelegraph,
@@ -1046,6 +1059,7 @@ export class GrandTourGame {
       parkourOnHighTrack: this.parkourOut.onHighTrack,
       fps: this.fps,
       sessionSec: this.session.activeSec,
+      ...rideEventsHud(this),
     });
   }
 }

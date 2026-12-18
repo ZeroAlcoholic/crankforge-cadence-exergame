@@ -19,6 +19,12 @@ export const HAPTIC_PATTERNS = Object.freeze({
   sprint_missed: [150],
   fever_up: [30, 30, 60],
   gate_perfect: [30],
+  pickup_spawn: [20],
+  pickup_collect: [30, 30, 30],
+  chase_start: [60, 40, 60],
+  chase_close: [25],
+  chase_caught: [200, 60, 200],
+  chase_escape: [40, 40, 40, 40, 120],
 });
 
 /** Pattern for a game event type, or null for any type without a defined pattern. */

@@ -19,7 +19,7 @@ const MAX_MUD_M = 55; // owner 2026-12-18: long mud stretches feel repetitive
 const rides = new Map();
 function ride(stage, riderName, seed = 1) {
   const key = `${stage.id}/${riderName}/${seed}`;
-  if (!rides.has(key)) rides.set(key, rideStage(stage, RIDERS[riderName](), { seed, maxSec: 400 }));
+  if (!rides.has(key)) rides.set(key, rideStage(stage, RIDERS[riderName](), { seed, maxSec: 600 }));
   return rides.get(key);
 }
 
@@ -67,6 +67,37 @@ for (const stage of STAGES) {
     }
   });
 }
+
+test('ride events: effort earns pickups, every stage has them, and a session is workout length', async () => {
+  let attentiveMissed = 0;
+  let easyMissed = 0;
+  let steadyMissed = 0;
+  let sessionSec = 0;
+  for (const stage of STAGES) {
+    const a = await ride(stage, 'attentive');
+    const b = await ride(stage, 'steadyBase');
+    const e = await ride(stage, 'easy85');
+    const got = (r) => r.haul.flags + r.haul.medals + r.haul.paints;
+    assert.ok(got(a) + a.haul.pickupsMissed >= 3, `${stage.id}: only ${got(a) + a.haul.pickupsMissed} pickups`);
+    assert.ok(a.haul.chasesTotal >= 1, `${stage.id}: no chase`);
+    assert.equal(a.haul.caught, 0, `${stage.id}: a rider who follows cues was caught`);
+    assert.ok(got(a) >= got(e), `${stage.id}: less effort collected more`);
+    attentiveMissed += a.haul.pickupsMissed;
+    steadyMissed += b.haul.pickupsMissed;
+    easyMissed += e.haul.pickupsMissed;
+    sessionSec += b.timeSec;
+  }
+  assert.equal(attentiveMissed, 0, 'pushing to the shown cadence must always make the pickup');
+  assert.ok(steadyMissed < easyMissed, `steady missed ${steadyMissed}, tired missed ${easyMissed}`);
+  assert.ok(steadyMissed >= 1, 'some pickups must need more than the baseline');
+  assert.ok(sessionSec >= 10 * 60 && sessionSec <= 20 * 60, `four stages take ${(sessionSec / 60).toFixed(1)} min`);
+});
+
+test('a tired rider gets caught by a chase at least once across the tour', async () => {
+  let caught = 0;
+  for (const stage of STAGES) caught += (await ride(stage, 'easy85')).haul.caught;
+  assert.ok(caught >= 1, '85 % effort never got caught: chases are no pressure');
+});
 
 test('hazards are a real challenge on the harder stages (tired rider fails some)', () => {
   const hard = STAGES.filter((s) => s.index >= 2);

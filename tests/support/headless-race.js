@@ -5,6 +5,7 @@
 import { GrandTourGame } from '../../src/web/game/race-game.js';
 import { STAGES, buildStageCourse } from '../../src/web/game/stages.js';
 import { Da1605Emulator } from './da1605-emulator.js';
+import { PICKUP_KINDS } from '../../src/web/game/ride-events.js';
 
 const DT = 1 / 60;
 
@@ -38,7 +39,9 @@ export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, 
     const ms = t * 1000;
     const lap = game.totalDistanceM % game.course.totalLength;
     const seg = game.course.sampleAtDistance(lap).segment;
-    const rpm = Math.max(0, rider(t, { seg, rehit: game.rehitActive, tel: game.parkourTelegraph, base: rpmBase, game }));
+    const pickup = game.rideEvents?.activePickup || null;
+    const chase = game.rideEvents?.activeChase || null;
+    const rpm = Math.max(0, rider(t, { seg, rehit: game.rehitActive, tel: game.parkourTelegraph, base: rpmBase, game, pickup, chase }));
     for (const pkt of em.step(ms, DT, rpm)) game._onSensorPacket(pkt);
     const snap = game.pipeline.tick(ms);
     if (game.phase === 'playing') game._stepRace(DT, snap);
@@ -69,6 +72,8 @@ export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, 
     failsByHazard,
     sprintsDone: game.rehitCompleted,
     sprintsAchieved: game.rehitAchieved,
+    haul: game.haul,
+    maxCombo: game.maxCombo,
     sprintsPlanned: stage.mechanics.rehitSprints || 0,
     sprintAvgRpm: game.rehitPeakAvgRpm,
     gates: game.gatesCleared,
@@ -90,6 +95,8 @@ export const RIDERS = {
     if (c.rehit) return c.base * 1.3;
     let r = (c.base * (c.seg.targetBand[0] + c.seg.targetBand[1])) / 2;
     if (c.tel && c.tel.distAheadM < 175 && !c.tel.isReady) r = Math.max(r, c.base * 1.2);
+    if (c.pickup) r = Math.max(r, c.base * (PICKUP_KINDS[c.pickup.kind].effort + 0.04));
+    if (c.chase && c.chase.state === 'active') r = Math.max(r, c.base * 1.05);
     return r;
   },
 };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HapticFeedback, hapticPatternFor, HAPTIC_PATTERNS } from '../src/web/game/haptic-feedback.js';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 test('Known events vibrate; unknown events and missing API do not', () => {
   const calls = [];
@@ -31,4 +31,15 @@ test('Every parkour event type is covered', () => {
   for (const t of types) {
     assert.ok(hapticPatternFor(t) || silent.has(t), `parkour event '${t}' has no haptic decision`);
   }
+});
+
+// A literal pulse('name') with no pattern would silently do nothing on the bike.
+test('Every literal haptics.pulse(...) name in the game has a pattern', () => {
+  const dir = 'src/web/game';
+  const names = new Set();
+  for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
+    for (const m of readFileSync(`${dir}/${f}`, 'utf8').matchAll(/haptics\.pulse\('([a-z_]+)'\)/g)) names.add(m[1]);
+  }
+  assert.ok(names.has('chase_caught') && names.has('pickup_collect'), 'scan found no ride-event pulses');
+  for (const n of names) assert.ok(hapticPatternFor(n), `pulse('${n}') has no pattern`);
 });

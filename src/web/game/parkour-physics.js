@@ -10,6 +10,7 @@
 import { CRUISE_WORLD_SPEED, gradeSpeedFactor } from './effort-model.js';
 
 /** Fails on the same hazard before the assist lets the rider through. */
+export const TELEGRAPH_RANGE_M = 175;
 export const ASSIST_AFTER_FAILS = 3;
 /** Distance (m) the rewind puts the rider before the failed hazard. */
 export const REWIND_RUNUP_M = 120;
@@ -140,7 +141,7 @@ export class ParkourEngine {
   }
 
   /**
-   * Compute upcoming obstacle telegraph up to 175m (~5–8s) ahead for 1Hz BLE ramp-up.
+   * Upcoming-obstacle telegraph, far enough ahead for the rider to ramp up through a sparse sensor.
    */
   getTelegraph(distanceM, worldSpeedMs, grade = 0) {
     let nearest = null;
@@ -151,7 +152,7 @@ export class ParkourEngine {
       if (this.onHighTrack && h.lowerOnly) continue;
 
       const d = h.startM - distanceM;
-      if (d > -5 && d < 175 && d < bestDist) {
+      if (d > -5 && d < TELEGRAPH_RANGE_M && d < bestDist) {
         bestDist = d;
         nearest = h;
       }

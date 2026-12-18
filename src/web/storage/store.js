@@ -7,6 +7,8 @@
  *  - JSON backup export
  */
 
+import { mergeCollection } from '../game/collectibles.js';
+
 const DB_NAME = 'crankforge_db';
 const DB_VERSION = 1;
 const STORE_PROFILE = 'profile';
@@ -140,6 +142,7 @@ export class CrankforgeStore {
       bestKmh: Math.max(profile.bestKmh || 0, entry.maxSpeedKmh || 0),
       lastRideAt: entry.at,
       stageRecords,
+      ...(entry.collect ? mergeCollection(profile, entry.collect) : {}),
     };
     await this.saveProfile(nextProfile);
 

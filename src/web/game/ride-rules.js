@@ -5,6 +5,9 @@
 
 /** Room (m) a full sprint needs at sprint-plus-boost speed, with margin before the line. */
 export const SPRINT_ROOM_M = 760;
+export const REHIT_DURATION_SEC = 20.0;
+/** Distance before a cadence gate at which the HUD starts asking the rider to hold the band. */
+export const GATE_CUE_M = 120;
 
 /**
  * Distances at which REHIT sprints start: spread over the race, the last one with room to

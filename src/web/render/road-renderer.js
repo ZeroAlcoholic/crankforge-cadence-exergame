@@ -20,6 +20,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { highTrackDeckY } from '../game/parkour-physics.js';
+import { RidePickupMeshes } from './ride-pickup-meshes.js';
 
 const ROAD_HALF_WIDTH = 4.0;
 const CURB_WIDTH = 0.65;
@@ -258,6 +259,7 @@ export class RoadWorldRenderer {
     }
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
+    this.ridePickupMeshes = new RidePickupMeshes(this.worldGroup);
     this.padMeshes = [];
     this.ringMeshes = [];
     this.gateMeshes = [];
@@ -273,7 +275,8 @@ export class RoadWorldRenderer {
   }
 
   _buildStageRoadAndTerrain(cfg) {
-    const SEGMENTS = 500;
+    // Fixed spacing along the road (not a fixed count), so a longer course keeps its detail.
+    const SEGMENTS = Math.max(500, Math.ceil(this.course.totalLength / 4));
     const totalLen = this.course.totalLength;
 
     const roadPos = [], roadNorm = [], roadUv = [], roadIdx = [];
@@ -530,7 +533,9 @@ export class RoadWorldRenderer {
     }
 
     // 2. Stage-Specific Real 3D .glb Worlds!
-    const spacing = style === 'neon_city' ? 18 : 14;
+    // A stretched course widens the prop spacing, so the prop count (draw calls on a phone)
+    // grows more slowly than the road length.
+    const spacing = (style === 'neon_city' ? 18 : 14) * Math.sqrt(cfg.courseStretch || 1);
     for (let s = 12; s < totalLen - 12; s += spacing) {
       const f = this.course.sampleAtDistance(s);
       const roadYaw = Math.atan2(f.tangent.x, f.tangent.z);
@@ -927,7 +932,7 @@ export class RoadWorldRenderer {
       car.scale.setScalar(1.0);
 
       const bodyMat = new THREE.MeshPhysicalMaterial({
-        color: 0xe11d48,
+        color: this._carPaintColor ?? 0xe11d48,
         metalness: 0.9,
         roughness: 0.16,
         clearcoat: 1.0,
@@ -942,6 +947,7 @@ export class RoadWorldRenderer {
         transparent: true,
       });
 
+      this.playerBodyMat = bodyMat;
       this.playerWheels = [];
       car.traverse((child) => {
         if (child.isMesh) {
@@ -1133,8 +1139,15 @@ export class RoadWorldRenderer {
     return f;
   }
 
+  /** Body colour of the player's car; kept for a car that is built later. */
+  setCarPaint(hex) {
+    this._carPaintColor = hex;
+    this.playerBodyMat?.color.setHex(hex);
+  }
+
   renderFrame(dt, nowSec, state) {
     if (!this.course) return;
+    this.ridePickupMeshes?.update(this.course, state.ridePickups, nowSec);
     const pitch = state.airborne ? Math.max(-0.28, Math.min(0.28, (state.vy || 0) * 0.025)) : 0;
     const f = this._placeOnRoad(this.playerGroup, state.distanceM, state.laneOffset, state.yOffset || 0, pitch);
     const pp = this.playerGroup.position;

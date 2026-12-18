@@ -134,6 +134,21 @@
       transition: opacity 0.18s;
     }
     #failFlash.on { opacity: 1; }
+    /* Timed pickup / chase bar: same slot and shape as the obstacle bar (they never overlap). */
+    .ev-bar { border-color: #a855f7; box-shadow: 0 0 14px rgba(168, 85, 247, 0.4); }
+    .ev-bar.reach { border-color: #34d399; box-shadow: 0 0 20px rgba(52, 211, 153, 0.55); }
+    .ev-bar.late { border-color: #f43f5e; }
+    .ev-bar.chase { border-color: #f97316; box-shadow: 0 0 18px rgba(249, 115, 22, 0.5); }
+    .ev-bar .pk-fill { background: linear-gradient(90deg, #f43f5e, #a855f7, #22d3ee); }
+    .ev-bar.chase .pk-fill { background: linear-gradient(90deg, #ef4444, #f97316, #34d399); }
+    #chaseFx {
+      position: fixed; inset: 0; pointer-events: none; z-index: 9; opacity: 0;
+      background: radial-gradient(ellipse at center, transparent 55%, rgba(249, 115, 22, 0.6) 100%);
+      transition: opacity 0.25s;
+    }
+    .combo-pill { margin-left: 4px; font-size: 0.6em; color: #fde047; font-weight: 900; display: inline-block; transition: transform 0.2s; }
+    .combo-pill.flash { transform: scale(1.6); text-shadow: 0 0 10px #facc15; }
+    .haul-line { margin-top: 4px; font-size: 12px; color: #fde68a; font-weight: 800; }
     #rewindFx {
       position: fixed;
       inset: 0;
@@ -463,6 +478,7 @@
   <div id="viewport"></div>
   <div id="speedLines"></div>
   <div id="failFlash"></div>
+  <div id="chaseFx"></div>
   <div id="rewindFx"><div class="rewind-pill">⏪ REWINDING TO CHECKPOINT...</div></div>
 
   <div class="toolbar">
@@ -485,12 +501,16 @@
         </div>
         <div class="pk-track"><div class="pk-fill" id="pkFill"></div></div>
       </div>
+      <div class="parkour-bar-wrap ev-bar" id="evWrap">
+        <div class="pk-head"><span id="evName"></span><span id="evStatus"></span></div>
+        <div class="pk-track"><div class="pk-fill" id="evFill"></div></div>
+      </div>
       <div class="route-bar"><div class="route-fill" id="hudProgress"></div></div>
     </div>
 
     <div class="top-right">
       <div class="rank-card">
-        <div class="rank-val"><span id="hudRank">#6</span><span class="fever-tier" id="hudFeverTier">1×</span></div>
+        <div class="rank-val"><span id="hudRank">#6</span><span class="fever-tier" id="hudFeverTier">1×</span><span class="combo-pill" id="hudCombo"></span></div>
         <div class="rank-sub" id="hudAhead">前方 68m</div>
         <div class="fever-bar"><div class="fever-fill" id="hudFeverFill"></div></div>
         <div class="draft-bar" id="hudDraftBox"><div class="draft-fill" id="hudDraftFill"></div></div>
@@ -604,6 +624,7 @@
           <div style="font-size:12px;color:var(--muted)" id="sumSubline">Stage 1</div>
           <span class="pb-pill" id="sumPb">🎉 刷新個人最高分 PB！</span>
           <div class="session-line" id="sumSession"></div>
+          <div class="haul-line" id="sumHaul"></div>
         </div>
       </div>
 
@@ -645,6 +666,8 @@
   <script type="module">
     import { GrandTourGame } from './game/race-game.js';
     import { AUTO_CONTINUE_SEC } from './game/ride-session.js';
+    import { PAINTS } from './game/collectibles.js';
+    import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
 
     function formatClock(sec) {
       const s = Math.max(0, Math.floor(sec));
@@ -681,6 +704,38 @@
     const CUE_HOLD_MS = 4000;
     let cueText = '';
     let cueShownAt = 0;
+    function updateRideEventBar(h) {
+      const wrap = $('evWrap');
+      const obstacleBarUp = h.parkourTelegraph && h.parkourState === 'running';
+      const p = h.pickup;
+      const c = h.chase;
+      $('hudCombo').textContent = h.combo >= 2 ? `🔗${h.combo}${h.comboFlash ? ` ×${h.comboMult.toFixed(1)}` : ''}` : '';
+      $('hudCombo').classList.toggle('flash', h.comboFlash);
+      let chaseHeat = 0;
+      if (!obstacleBarUp && c) {
+        wrap.className = 'parkour-bar-wrap ev-bar show chase';
+        if (c.state === 'warned') {
+          $('evName').textContent = `${c.icon} ${c.name}即將追來`;
+          $('evStatus').textContent = '準備加速';
+          $('evFill').style.width = '100%';
+        } else {
+          $('evName').textContent = `${c.icon} 甩開${c.name}`;
+          $('evStatus').textContent = `差距 ${Math.max(0, Math.round(c.gapM))}m${c.catches ? ` · 被追上 ${c.catches}` : ''}`;
+          const r = Math.max(0, Math.min(1, c.gapM / CHASE_GIVEUP_GAP_M));
+          $('evFill').style.width = `${Math.round(r * 100)}%`;
+          chaseHeat = Math.max(0, Math.min(1, 1 - c.gapM / CHASE_START_GAP_M));
+        }
+      } else if (!obstacleBarUp && p) {
+        wrap.className = `parkour-bar-wrap ev-bar show ${p.reachable ? 'reach' : 'late'}`;
+        $('evName').textContent = `${p.icon} ${p.label} ${Math.round(p.distM)}m`;
+        $('evStatus').textContent = `${p.reachable ? '✓ 趕得上' : `▲ 踩到 ${p.targetRpm}`} · ${p.remainingSec.toFixed(1)}s`;
+        $('evFill').style.width = `${Math.round(p.ratio * 100)}%`;
+      } else {
+        wrap.className = 'parkour-bar-wrap ev-bar';
+      }
+      $('chaseFx').style.opacity = chaseHeat.toFixed(2);
+    }
+
     function updateCue(h) {
       const el = $('hudCue');
       if (h.cueText !== cueText) {
@@ -717,7 +772,8 @@
         $('titleProfile').innerHTML =
           `<span>累計 ${(profile.totalKm || 0).toFixed(1)} km</span>` +
           `<span>基準 ${profile.rpmBase || 74} RPM</span>` +
-          `<span>最高 ${(profile.bestScore || 0).toLocaleString()} PTS</span>`;
+          `<span>最高 ${(profile.bestScore || 0).toLocaleString()} PTS</span>` +
+          `<span>🏅 ${profile.medals || 0} · 🚩 ${profile.flags || 0} · 🎨 ${(profile.paintsUnlocked || ['crimson']).length}/${PAINTS.length}</span>`;
 
         const grid = $('stageGrid');
         grid.innerHTML = '';
@@ -737,6 +793,7 @@
         $('titleStatus').textContent = st.detail ? `${st.label} — ${st.detail}` : (st.label || '');
       },
       onPhaseChange(phase) {
+        if (phase !== 'playing' && phase !== 'paused') $('chaseFx').style.opacity = '0';
         $('ovLoading').classList.toggle('visible', phase === 'loading');
         $('ovTitle').classList.toggle('visible', phase === 'title');
         $('ovReady').classList.toggle('visible', phase === 'ready');
@@ -783,6 +840,7 @@
           zone === 'z-in' ? '✓' : zone === 'z-low' ? '▲ 加快' : h.rehitActive ? '🔥' : '▼ 放鬆';
         $('hudSession').textContent = `⏱ ${formatClock(h.sessionSec)}`;
         $('hudNitroFill').style.width = `${Math.round(h.nitroRatio * 100)}%`;
+        updateRideEventBar(h);
         $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
 
         const gEl = $('hudGrade');
@@ -868,6 +926,12 @@
         $('sumSession').textContent =
           `本次訓練：${ss.stagesDone} 關 · 騎乘 ${formatClock(ss.activeSec)} · ${ss.distanceKm.toFixed(1)} km`;
         $('autoNext').classList.remove('show');
+        const hl = sum.haul;
+        $('sumHaul').textContent = hl
+          ? `🚩 ${hl.flags} · 🏅 ${hl.medals} · 🎨 ${hl.paints}` +
+            (hl.chasesTotal ? ` · 甩開追兵 ${hl.chasesEscaped}/${hl.chasesTotal}` : '') +
+            ` · 最高連擊 ${sum.maxCombo}`
+          : '';
 
         document.querySelectorAll('.cr10-btn').forEach((b) => b.classList.remove('selected'));
         $('btnAgainYes').style.borderColor = '';

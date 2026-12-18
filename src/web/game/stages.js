@@ -11,7 +11,7 @@
 
 import * as THREE from 'three';
 
-export const STAGES = [
+const STAGE_DESIGNS = [
   {
     id: 'alpine_valley',
     index: 0,
@@ -47,6 +47,7 @@ export const STAGES = [
       cadenceGates: 2,
       rehitSprints: 1,
       bossDuel: false,
+      chases: 1,
     },
     rivalBaseOffset: [-8, -4, 0, 4, 8],
     // Flowing Alpine valley loop with sweeping S-curves & moderate rolling climbs (0m .. +44m)
@@ -98,6 +99,7 @@ export const STAGES = [
       cadenceGates: 4,
       rehitSprints: 1,
       bossDuel: false,
+      chases: 1,
     },
     rivalBaseOffset: [-6, -2, 2, 6, 11],
     // Dramatic switchback canyon climb to +92m mesa summit, then plunging gorge descent!
@@ -149,6 +151,7 @@ export const STAGES = [
       cadenceGates: 3,
       rehitSprints: 2, // Full 2×20s REHIT protocol!
       bossDuel: false,
+      chases: 1,
     },
     rivalBaseOffset: [-4, 0, 4, 8, 13],
     // High-speed figure-like alpine ridge with fast double-apex sweepers & icy plunges
@@ -204,6 +207,7 @@ export const STAGES = [
       cadenceGates: 3,
       rehitSprints: 2,
       bossDuel: true, // Apex Boss Pace Car Duel!
+      chases: 2,
     },
     rivalBaseOffset: [0, 4, 8, 12, 16],
     // Fast urban street circuit with long harbor straightaways & sweeping viaduct turns
@@ -221,6 +225,52 @@ export const STAGES = [
     ],
   },
 ];
+
+/**
+ * Every course is stretched by this factor; obstacles move with the road but keep their
+ * own size (gap width, mud length, ramp). The designs packed an obstacle, its run-up or a
+ * cadence gate onto nearly every metre, which left no road for anything else (pickups,
+ * chases, plain cruising) and made a stage too short to be part of a workout.
+ */
+export const COURSE_STRETCH = 2.2;
+
+function shiftHazard(h, startM) {
+  const out = { ...h, startM };
+  if (h.endM !== undefined) out.endM = startM + (h.endM - h.startM);
+  if (h.highTrackEndM !== undefined) out.highTrackEndM = startM + (h.highTrackEndM - h.startM);
+  return out;
+}
+
+/**
+ * A lower-road-only hazard belongs to the bridge above it: it moves with that gap, keeping its
+ * offset, so it stays under the bridge. Scaling it on its own would slide it out past the
+ * bridge's end and drop riders who took the high route into it.
+ */
+function coveringGap(h, hazards) {
+  const g = hazards.find(
+    (x) => x.type === 'gap' && x.highTrackEndM !== undefined && h.startM >= x.endM && h.endM <= x.highTrackEndM
+  );
+  if (!g) throw new Error(`stretchStage: lower-road hazard ${h.id} is not under any high track`);
+  return g;
+}
+
+/** Course geometry scales in all three axes, so grades (and the climbs' feel) are unchanged. */
+export function stretchStage(stage, k) {
+  const hazards = stage.parkourHazards || [];
+  const newStart = (h) => Math.round(h.startM * k * 10) / 10;
+  return {
+    ...stage,
+    courseStretch: k,
+    controlPoints: stage.controlPoints.map(([x, y, z]) => [x * k, y * k, z * k]),
+    parkourHazards: hazards.map((h) => {
+      if (!h.lowerOnly) return shiftHazard(h, newStart(h));
+      const g = coveringGap(h, hazards);
+      return shiftHazard(h, newStart(g) + (h.startM - g.startM));
+    }),
+  };
+}
+
+export const STAGES = STAGE_DESIGNS.map((st) => stretchStage(st, COURSE_STRETCH));
 
 export function getStageById(id) {
   return STAGES.find((s) => s.id === id) || STAGES[0];
