@@ -8,6 +8,7 @@
  */
 
 import { mergeCollection } from '../game/collectibles.js';
+import { updateStageRecord } from '../game/stage-records.js';
 
 const DB_NAME = 'crankforge_db';
 const DB_VERSION = 1;
@@ -116,30 +117,32 @@ export class CrankforgeStore {
 
     const profile = await this.getProfile();
     const prevBestScore = profile.bestScore || 0;
-    const isNewPb = (entry.score || 0) > prevBestScore && prevBestScore > 0;
+    const isNewPb = !entry.simulated && (entry.score || 0) > prevBestScore && prevBestScore > 0;
 
+    // Simulated rides (keyboard, replay) are not the rider's legs: they set no records.
     const stageRecords = { ...(profile.stageRecords || {}) };
-    if (entry.stageId) {
-      const rankOrder = { S: 4, A: 3, B: 2, C: 1 };
-      const prev = stageRecords[entry.stageId] || { bestGrade: 'C', bestScore: 0, bestSec: Infinity, clears: 0 };
-      const nextGrade =
-        (rankOrder[entry.grade] || 0) >= (rankOrder[prev.bestGrade] || 0) ? entry.grade : prev.bestGrade;
-      stageRecords[entry.stageId] = {
-        bestGrade: nextGrade,
-        bestScore: Math.max(prev.bestScore || 0, entry.score || 0),
-        bestSec: Math.min(prev.bestSec || Infinity, entry.elapsedSec || Infinity),
-        clears: (prev.clears || 0) + 1,
-      };
+    let stageResult = null;
+    if (entry.stageId && !entry.simulated) {
+      const up = updateStageRecord(
+        stageRecords[entry.stageId],
+        { grade: entry.grade, score: entry.score || 0, sec: entry.sec, medal: entry.medal ?? null, ghost: entry.ghost ?? null },
+        entry.courseVersion
+      );
+      stageRecords[entry.stageId] = up.record;
+      stageResult = { ...up, record: { ...up.record, ghost: undefined } };
     }
+    // The ghost trace lives in the stage record only, not in every history entry.
+    delete entry.ghost;
 
     const nextProfile = {
       ...profile,
       rpmBase: entry.nextRpmBase || profile.rpmBase,
       totalRides: (profile.totalRides || 0) + 1,
       totalKm: Number(((profile.totalKm || 0) + (entry.distanceKm || 0)).toFixed(2)),
-      bestScore: Math.max(prevBestScore, entry.score || 0),
-      bestSprintRpm: Math.max(profile.bestSprintRpm || 0, entry.sprintRawAvg || 0),
-      bestKmh: Math.max(profile.bestKmh || 0, entry.maxSpeedKmh || 0),
+      bestScore: entry.simulated ? prevBestScore : Math.max(prevBestScore, entry.score || 0),
+      bestSprintRpm: entry.simulated ? profile.bestSprintRpm || 0 : Math.max(profile.bestSprintRpm || 0, entry.sprintRawAvg || 0),
+      challengeStars: (profile.challengeStars || 0) + (entry.simulated ? 0 : entry.challengeStars || 0),
+      bestKmh: entry.simulated ? profile.bestKmh || 0 : Math.max(profile.bestKmh || 0, entry.maxSpeedKmh || 0),
       lastRideAt: entry.at,
       stageRecords,
       ...(entry.collect ? mergeCollection(profile, entry.collect) : {}),
@@ -161,7 +164,7 @@ export class CrankforgeStore {
       });
     }
 
-    return { rideId, profile: nextProfile, isNewPb };
+    return { rideId, profile: nextProfile, isNewPb, stageResult, medal: entry.simulated ? null : entry.medal ?? null };
   }
 
   async updateRideFeedback(rideId, patch) {

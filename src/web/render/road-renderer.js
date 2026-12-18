@@ -22,6 +22,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { highTrackDeckY } from '../game/parkour-physics.js';
 import { RidePickupMeshes } from './ride-pickup-meshes.js';
 import { ExhaustFlames } from './exhaust-flames.js';
+import { GhostCar, GHOST_LANE } from './ghost-car.js';
 
 const ROAD_HALF_WIDTH = 4.0;
 const CURB_WIDTH = 0.65;
@@ -963,6 +964,7 @@ export class RoadWorldRenderer {
         }
       });
       this.playerGroup.add(car);
+      this.ghostCar = new GhostCar(this.scene, car);
     } else if (this.models['racer_player.glb']) {
       const m = this.models['racer_player.glb'].clone(true);
       m.scale.setScalar(1.22);
@@ -1139,6 +1141,14 @@ export class RoadWorldRenderer {
   renderFrame(dt, nowSec, state) {
     if (!this.course) return;
     this.ridePickupMeshes?.update(this.course, state.ridePickups, nowSec);
+    if (this.ghostCar) {
+      const show = Number.isFinite(state.ghostDistanceM);
+      this.ghostCar.group.visible = show;
+      if (show) {
+        this.ghostCar.setKind(state.ghostKind || 'pb');
+        this._placeOnRoad(this.ghostCar.group, state.ghostDistanceM, GHOST_LANE);
+      }
+    }
     const pitch = state.airborne ? Math.max(-0.28, Math.min(0.28, (state.vy || 0) * 0.025)) : 0;
     const f = this._placeOnRoad(this.playerGroup, state.distanceM, state.laneOffset, state.yOffset || 0, pitch);
     const pp = this.playerGroup.position;

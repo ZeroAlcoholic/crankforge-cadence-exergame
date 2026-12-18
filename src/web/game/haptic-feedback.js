@@ -25,6 +25,7 @@ export const HAPTIC_PATTERNS = Object.freeze({
   chase_close: [25],
   chase_caught: [200, 60, 200],
   chase_escape: [40, 40, 40, 40, 120],
+  record_break: [60, 50, 60, 50, 60, 50, 220],
 });
 
 /** Pattern for a game event type, or null for any type without a defined pattern. */

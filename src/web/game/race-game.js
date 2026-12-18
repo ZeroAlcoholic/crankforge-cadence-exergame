@@ -24,6 +24,8 @@ import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand } from './ride-events-feedback.js';
 import { WarmupCalibration } from './warmup-calibration.js';
+import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
+import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
@@ -419,10 +421,13 @@ export class GrandTourGame {
     };
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
     startRideEvents(this);
+    startPace(this);
+    startObjectives(this);
 
     this.audio.start();
     this.ui.onPhaseChange('playing');
-    this.ui.showToast(`🏁 【${stg.name}】發車！（共 ${stg.laps} 圈）`);
+    // One start panel: a separate start toast would cover the ghost and goal lines.
+    this.ui.onBriefing({ start: `🏁 【${stg.name}】發車！（共 ${stg.laps} 圈）`, ...briefing(this) });
     const idx = STAGES.findIndex((s) => s.id === this.stageId);
     this.renderer.prefetchStageAssets?.(STAGES[(idx + 1) % STAGES.length]);
   }
@@ -740,6 +745,8 @@ export class GrandTourGame {
     }
     this.speedMs = Math.max(0, this.worldSpeedMs / WORLD_SPEED_SCALE);
     stepRideEvents(this, dt, roadFrame.grade);
+    stepPace(this);
+    stepObjectives(this);
     this.parkourTelegraph = this.parkour.getTelegraph(this.totalDistanceM, this.worldSpeedMs, roadFrame.grade);
 
     // Tactile Audio Cue: crisp chime the instant rider hits target speed for an upcoming hazard!
@@ -934,6 +941,7 @@ export class GrandTourGame {
       : Number(updateEwmaBaseline(sessionBase, avgCruiseRpm, 0.15).toFixed(1));
     const distanceKm = Number((this.totalDistanceM / 1000).toFixed(2));
     this.session.recordStage(distanceKm);
+    const objectives = finishObjectives(this);
     const finalScore = Math.round(this.score);
 
     const grade = computeRideGrade({
@@ -945,6 +953,7 @@ export class GrandTourGame {
     });
 
     const navAtFinish = this._navGen;
+    const pace = finishPaceFields(this);
     const saved = await this.store.recordRide({
       stageId: this.stageId,
       rank: this.rank,
@@ -957,6 +966,9 @@ export class GrandTourGame {
       gatesCleared: this.gatesCleared,
       sprintRawAvg: Number(this.rehitPeakAvgRpm.toFixed(1)),
       nextRpmBase,
+      simulated,
+      ...pace,
+      challengeStars: objectives?.done ?? 0,
       collect: this.haul
         ? { flags: this.haul.flags, medals: this.haul.medals, paintsUnlocked: this.haul.paintsUnlocked, carPaint: this.carPaint }
         : null,
@@ -971,6 +983,7 @@ export class GrandTourGame {
       return;
     }
     this.profile = { ...saved.profile, rpmBase: sessionBase };
+    announcePace(this, saved);
     const unlock = getUnlockMilestone(this.profile.totalKm);
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
@@ -981,6 +994,12 @@ export class GrandTourGame {
       nextStageName: nextStage.name,
       grade,
       isNewPb: saved.isNewPb,
+      stageResult: saved.stageResult ?? null,
+      medal: pace.medal,
+      objectives,
+      simulated,
+      nextMedalGap: nextMedalGap(pace.sec, this.medals),
+      ghostKind: this.ghost?.kind ?? null,
       bestScore: this.profile.bestScore,
       nextRpmBase,
       rank: this.rank,
@@ -1080,6 +1099,8 @@ export class GrandTourGame {
       isHighReady: Boolean(this.parkourTelegraph?.isHighReady),
       activeCollapse: this.parkourOut.activeCollapse,
       ridePickups: this.phase === 'playing' ? this.rideEvents?.pickups : null,
+      ghostDistanceM: ghostDistance(this),
+      ghostKind: this.ghost?.kind,
       drafting: this.drafting,
       nitroActive: this.nitroTimer > 0,
       boostTimer: this.boostTimer,
@@ -1136,6 +1157,8 @@ export class GrandTourGame {
       fps: this.fps,
       sessionSec: this.session.activeSec,
       ...rideEventsHud(this),
+      ...paceHud(this),
+      ...objectivesHud(this),
     });
   }
 }
