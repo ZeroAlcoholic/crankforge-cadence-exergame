@@ -27,6 +27,9 @@ import { PowerUpFx } from './power-up-fx.js';
 import { ExhaustFlames } from './exhaust-flames.js';
 import { GhostCar, GHOST_LANE } from './ghost-car.js';
 import { castsCarShadow } from './car-parts.js';
+import { StageScopedCache } from './stage-scoped-cache.js';
+import { mergeStaticScenery } from './scenery-merge.js';
+import { warmUpShaders } from './shader-warmup.js';
 import {
   createReachProfile, terrainRow, terrainHeightAt, groundRowCount, groundRowPoints, groundRowIndices,
 } from './terrain-profile.js';
@@ -48,8 +51,11 @@ export class RoadWorldRenderer {
     this.rgbeLoader = new RGBELoader();
 
     this.models = {};
-    this.hdriCache = new Map();
-    this.texCache = new Map();
+    this.hdriCache = new StageScopedCache((e) => {
+      e.background.dispose();
+      e.envTarget.dispose();
+    });
+    this.texCache = new StageScopedCache((tex) => tex.dispose());
 
     this.worldGroup = null;
     this.playerGroup = new THREE.Group();
@@ -148,7 +154,7 @@ export class RoadWorldRenderer {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const envRT = pmrem.fromEquirectangular(hdrTex);
       pmrem.dispose();
-      const entry = { background: hdrTex, environment: envRT.texture };
+      const entry = { background: hdrTex, environment: envRT.texture, envTarget: envRT };
       this.hdriCache.set(filename, entry);
       return entry;
     } catch (err) {
@@ -235,6 +241,8 @@ export class RoadWorldRenderer {
   async loadStage(course, onProgress) {
     this.course = course;
     const cfg = course.stage;
+    this.texCache.beginStage();
+    this.hdriCache.beginStage();
 
     onProgress?.(`載入【${cfg.name}】真實 2K HDRI 天空與 PBR 材質...`);
     const hdri = await this._loadHdri(cfg.hdri);
@@ -243,6 +251,8 @@ export class RoadWorldRenderer {
       this.scene.environment = hdri.environment;
     } else {
       this.scene.background = new THREE.Color(cfg.fogColor);
+      // The previous stage's reflections are released once this stage is built: drop them now.
+      this.scene.environment = null;
     }
 
     this.scene.fog.color.setHex(cfg.fogColor);
@@ -507,18 +517,40 @@ export class RoadWorldRenderer {
       clone.traverse((child) => {
         if (child.isMesh) {
           if (castShadow) child.castShadow = true;
-          if (tint && child.material) {
-            child.material = child.material.clone();
-            if (child.material.color) child.material.color.lerp(tint, 0.52);
-          }
+          if (tint && child.material) child.material = this._tintedMaterial(child.material, tintHex, tint);
         }
       });
     }
-    this.worldGroup.add(clone);
+    (this._propTarget || this.worldGroup).add(clone);
     return clone;
   }
 
+  /** One tinted copy per material and tint, shared by every prop with that tint (so they can be merged). */
+  _tintedMaterial(material, tintHex, tint) {
+    this._tintCache ??= new Map();
+    const key = `${material.uuid}|${tintHex}`;
+    if (!this._tintCache.has(key)) {
+      const m = material.clone();
+      if (m.color) m.color.lerp(tint, 0.52);
+      this._tintCache.set(key, m);
+    }
+    return this._tintCache.get(key);
+  }
+
   _populateStageScenery(cfg) {
+    // Props go into their own group and are merged at the end (see scenery-merge.js).
+    const scenery = new THREE.Group();
+    this.worldGroup.add(scenery);
+    this._propTarget = scenery;
+    try {
+      this._placeStageScenery(cfg);
+    } finally {
+      this._propTarget = null;
+    }
+    this.sceneryStats = mergeStaticScenery(scenery);
+  }
+
+  _placeStageScenery(cfg) {
     const totalLen = this.course.totalLength;
     let seed = 1337 + cfg.index * 997;
     const rand = () => {
@@ -638,6 +670,12 @@ export class RoadWorldRenderer {
     }
   }
 
+  /** Called after the stage's hazards are built: the previous stages' textures and sky go. */
+  _releasePreviousStageResources() {
+    this.texCache.releaseUnused();
+    this.hdriCache.releaseUnused();
+  }
+
   syncTrackEntities(boostPads, energyRings, cadenceGates, parkourHazards = []) {
     for (const m of this.padMeshes) this.worldGroup.remove(m);
     for (const item of this.ringMeshes) this.worldGroup.remove(item.mesh);
@@ -651,24 +689,27 @@ export class RoadWorldRenderer {
     this.collapseWall = null;
 
     // --- Real PBR Parkour Hazards (Launch Ramps, Sonic Skybridges, Mud Pits, Breakable Barriers) ---
-    const woodMat = new THREE.MeshStandardMaterial({
+    // Each material is made on first use: a stage downloads only the textures of the hazards
+    // it has (making all of them fetched every stage's wood, mud and snow at start-up).
+    const lazy = (make) => { let m = null; return () => (m ??= make()); };
+    const woodMat = lazy(() => new THREE.MeshStandardMaterial({
       map: this._loadTex('wood_diff.jpg', 2, 4, true),
       normalMap: this._loadTex('wood_norm.jpg', 2, 4, false),
       roughnessMap: this._loadTex('wood_rough.jpg', 2, 4, false),
       roughness: 0.78,
-    });
-    const mudMat = new THREE.MeshStandardMaterial({
+    }));
+    const mudMat = lazy(() => new THREE.MeshStandardMaterial({
       map: this._loadTex('mud_diff.jpg', 2, 8, true),
       normalMap: this._loadTex('mud_norm.jpg', 2, 8, false),
       roughnessMap: this._loadTex('mud_rough.jpg', 2, 8, false),
       roughness: 0.35, // Wet glistening mud!
       metalness: 0.1,
-    });
-    const deepSnowMat = new THREE.MeshStandardMaterial({
+    }));
+    const deepSnowMat = lazy(() => new THREE.MeshStandardMaterial({
       map: this._loadTex('snow_diff.jpg', 2, 8, true),
       normalMap: this._loadTex('snow_norm.jpg', 2, 8, false),
       roughness: 0.85,
-    });
+    }));
     const iceWallMat = new THREE.MeshPhysicalMaterial({
       color: 0x7dd3fc,
       emissive: 0x0284c7,
@@ -714,7 +755,7 @@ export class RoadWorldRenderer {
         rampGeo.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
         rampGeo.setIndex(rIdx);
         rampGeo.computeVertexNormals();
-        const rampMesh = new THREE.Mesh(rampGeo, woodMat);
+        const rampMesh = new THREE.Mesh(rampGeo, woodMat());
         rampMesh.castShadow = true;
         rampMesh.receiveShadow = true;
         rampMesh.userData.stageOwned = true;
@@ -755,7 +796,7 @@ export class RoadWorldRenderer {
           bGeo.setAttribute('uv', new THREE.Float32BufferAttribute(bUv, 2));
           bGeo.setIndex(bIdx);
           bGeo.computeVertexNormals();
-          const bMesh = new THREE.Mesh(bGeo, woodMat);
+          const bMesh = new THREE.Mesh(bGeo, woodMat());
           bMesh.castShadow = true;
           bMesh.receiveShadow = true;
           bMesh.userData.stageOwned = true;
@@ -768,7 +809,7 @@ export class RoadWorldRenderer {
             const pillarGeo = new THREE.CylinderGeometry(0.28, 0.36, py + 1.0, 6);
             const pf = this.course.sampleAtDistance(ps);
             for (const side of [-1, 1]) {
-              const pMesh = new THREE.Mesh(pillarGeo, woodMat);
+              const pMesh = new THREE.Mesh(pillarGeo, woodMat());
               pMesh.position.copy(pf.pos).addScaledVector(pf.right, side * (ROAD_HALF_WIDTH * 0.72));
               pMesh.position.y += (py - 0.5) * 0.5;
               pMesh.userData.stageOwned = true;
@@ -810,7 +851,7 @@ export class RoadWorldRenderer {
         mGeo.setAttribute('uv', new THREE.Float32BufferAttribute(mUv, 2));
         mGeo.setIndex(mIdx);
         mGeo.computeVertexNormals();
-        const mMesh = new THREE.Mesh(mGeo, h.style === 'snow' ? deepSnowMat : mudMat);
+        const mMesh = new THREE.Mesh(mGeo, h.style === 'snow' ? deepSnowMat() : mudMat());
         mMesh.receiveShadow = true;
         mMesh.userData.stageOwned = true;
         this.worldGroup.add(mMesh);
@@ -830,7 +871,7 @@ export class RoadWorldRenderer {
             grp.add(rk);
           }
         } else {
-          const mat = h.style === 'ice' ? iceWallMat : h.style === 'neon' ? neonWallMat : woodMat;
+          const mat = h.style === 'ice' ? iceWallMat : h.style === 'neon' ? neonWallMat : woodMat();
           const wall = new THREE.Mesh(new THREE.BoxGeometry(ROAD_HALF_WIDTH * 1.9, 2.3, 0.75), mat);
           wall.position.y = 1.15;
           wall.castShadow = true;
@@ -924,6 +965,9 @@ export class RoadWorldRenderer {
       const arch = this._placeStageProp('arch_start.glb', f.pos.clone(), yaw, 3.25, false, 0x38bdf8);
       if (arch) this.gateMeshes.push({ mesh: arch, data: gate });
     }
+    this._releasePreviousStageResources();
+    // With bloom the frame is drawn into the composer's buffer first (see shader-warmup.js).
+    warmUpShaders(this.renderer, this.scene, this.camera, this.bloomEnabled ? this.composer.readBuffer : null);
   }
 
   _polishVehicle(root, hexColor = null) {

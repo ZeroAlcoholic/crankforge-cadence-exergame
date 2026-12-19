@@ -34,7 +34,7 @@ import { startObjectives, briefing, stepObjectives, finishObjectives, objectives
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { FramePacer } from './frame-pacer.js';
-import { createStandby, stepStandby, noteActivity } from './standby-control.js';
+import { createStandby, stepStandby, noteActivity, isPageVisible, onPageHidden, onPageVisible } from './standby-control.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
@@ -459,6 +459,12 @@ export class GrandTourGame {
     noteActivity(this);
   }
 
+  /** The page left or came back on screen (app switch, screen off). */
+  onVisibilityChange(visible) {
+    if (visible) onPageVisible(this);
+    else onPageHidden(this);
+  }
+
   returnToTitle() {
     this.phase = 'title';
     this._navGen++;
@@ -499,11 +505,12 @@ export class GrandTourGame {
     if (res.deltaRev > 0) noteActivity(this);
     if (res.kind === 'valid') {
       this.bleCoastHoldSec = 0;
-      if (this.phase === 'ready') {
+      if (this.phase === 'ready' && isPageVisible()) {
+        // Screen off: a bumped crank must not start a ride nobody is watching.
         this.readyCrankCount += res.deltaRev;
         this.ui.onReadyCranks(this.readyCrankCount);
         if (this.readyCrankCount >= 3) this._beginWarmupOrRace();
-      } else if (this.phase === 'paused' && !this.standby.active) {
+      } else if (this.phase === 'paused' && !this.standby.active && isPageVisible()) {
         this.phase = 'playing';
         this.quality.resetRun();
         this.idleStopSec = 0;

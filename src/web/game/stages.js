@@ -10,6 +10,7 @@
  */
 
 import * as THREE from 'three';
+import { buildTrackTable } from './track-table.js';
 
 const STAGE_DESIGNS = [
   {
@@ -288,12 +289,12 @@ export function buildStageCourse(stageConfig) {
   const _t = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0);
   const _right = new THREE.Vector3();
+  const sampleTable = buildTrackTable(curve, totalLength, () => new THREE.Vector3());
 
   function sampleAtDistance(s) {
     const wrapped = ((s % totalLength) + totalLength) % totalLength;
     const frac = wrapped / totalLength;
-    curve.getPointAt(frac, _p);
-    curve.getTangentAt(frac, _t).normalize();
+    sampleTable(wrapped, _p, _t);
     _right.crossVectors(_t, _up).normalize();
     const realUp = new THREE.Vector3().crossVectors(_right, _t).normalize();
 

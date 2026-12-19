@@ -117,7 +117,7 @@ function fakeGame(phase) {
 }
 
 test('standby silences audio and shows the black screen; waking undoes it', () => {
-  for (const [phase, music] of [['title', true], ['finished', true], ['paused', false], ['ready', false]]) {
+  for (const [phase, music] of [['title', true], ['finished', true], ['paused', false], ['ready', true]]) {
     const g = fakeGame(phase);
     stepStandby(g, 0);
     assert.equal(stepStandby(g, 2000), true, 'frame skipped in standby');
@@ -148,4 +148,28 @@ test('a phone without the wake lock API, or one that refuses it, keeps working',
     assert.equal(refused.sentinel, null);
     assert.ok(seen.some((m) => m.includes('battery saver')), 'the refusal is reported, not swallowed');
   } finally { console.warn = warn; }
+});
+
+import { onPageHidden, onPageVisible } from '../src/web/game/standby-control.js';
+
+test('leaving the app mid-ride pauses it and stops sound; coming back keeps it paused', () => {
+  const g = fakeGame('playing');
+  g.ui.onPhaseChange = (p) => g.calls.push(`phase ${p}`);
+  g.audio.start = () => g.calls.push('start');
+  onPageHidden(g);
+  assert.equal(g.phase, 'paused');
+  assert.deepEqual(g.calls, ['phase paused', 'sleep']);
+  onPageVisible(g, 1000);
+  assert.deepEqual(g.calls.slice(2), ['wake'], 'paused ride: no music until pedalling');
+});
+
+test('leaving the app on a menu or in the warm-up: the screen stays, its sound comes back', () => {
+  for (const [phase, back] of [['title', ['wake', 'menu']], ['warmup', ['wake', 'start']], ['ready', ['wake', 'menu']]]) {
+    const g = fakeGame(phase);
+    g.audio.start = () => g.calls.push('start');
+    onPageHidden(g);
+    assert.equal(g.phase, phase, 'only a running ride is paused');
+    onPageVisible(g, 1000);
+    assert.deepEqual(g.calls, ['sleep', ...back], phase);
+  }
 });

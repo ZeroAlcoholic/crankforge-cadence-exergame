@@ -777,6 +777,7 @@
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
     import { setupFullscreen } from './ui/fullscreen.js';
     import { ScreenWake } from './ui/screen-wake.js';
+    import { registerOfflineCache } from './offline/register-offline-cache.js';
 
     function formatRaceTime(sec) {
       const t = Math.max(0, sec);
@@ -1168,6 +1169,8 @@
     const game = new GrandTourGame(ui);
     if (DEBUG_HUD) window.__crankforge = game; // inspection hook for ?debug sessions only
     game.init();
+    // Big files stay on the phone after the first download (see offline/cache-policy.js).
+    registerOfflineCache();
     // Any touch, click or key keeps the game awake (and wakes it from standby). Capture phase,
     // so the tap that wakes the game is seen even if a control below stops it.
     document.addEventListener('pointerdown', () => game.noteUserActivity(), { capture: true, passive: true });
@@ -1176,10 +1179,8 @@
       if (game.standby.active) e.preventDefault();
       game.noteUserActivity();
     }, { capture: true });
-    // Turning the screen back on is the rider coming back.
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') game.noteUserActivity();
-    });
+    // Another app or the screen off: pause and silence; back on screen: sound comes back.
+    document.addEventListener('visibilitychange', () => game.onVisibilityChange(document.visibilityState === 'visible'));
     setupFullscreen({ toggle: $('btnFullscreen'), autoEnter: [$('stageGrid'), $('btnDemo')], onError: showToast });
 
     const cr10Row = $('cr10Row');
