@@ -26,6 +26,7 @@ import { PursuerMesh } from './pursuer-mesh.js';
 import { PowerUpFx } from './power-up-fx.js';
 import { ExhaustFlames } from './exhaust-flames.js';
 import { GhostCar, GHOST_LANE } from './ghost-car.js';
+import { castsCarShadow } from './car-parts.js';
 import {
   createReachProfile, terrainRow, terrainHeightAt, groundRowCount, groundRowPoints, groundRowIndices,
 } from './terrain-profile.js';
@@ -674,9 +675,9 @@ export class RoadWorldRenderer {
       emissiveIntensity: 0.45,
       roughness: 0.12,
       metalness: 0.1,
-      transmission: 0.55,
+      // No transmission: see the car glass, it doubled the scene's draw cost.
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.8,
     });
     const neonWallMat = new THREE.MeshStandardMaterial({
       color: 0xf43f5e,
@@ -959,19 +960,21 @@ export class RoadWorldRenderer {
         clearcoatRoughness: 0.04,
         envMapIntensity: 1.8,
       });
+      // Plain see-through glass. Transmission (refraction) made three.js draw every opaque
+      // object a second time, each frame, into a texture for the glass to sample.
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0x0f172a,
         metalness: 0.25,
         roughness: 0.05,
-        transmission: 0.72,
         transparent: true,
+        opacity: 0.45,
       });
 
       this.playerBodyMat = bodyMat;
       this.playerWheels = [];
       car.traverse((child) => {
         if (child.isMesh) {
-          child.castShadow = true;
+          child.castShadow = castsCarShadow(child.name);
           child.receiveShadow = true;
           const n = (child.name || '').toLowerCase();
           if (n.includes('body')) child.material = bodyMat;

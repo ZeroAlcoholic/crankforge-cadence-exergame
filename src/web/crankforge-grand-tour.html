@@ -63,8 +63,8 @@
       z-index: 30;
     }
     .icon-btn {
-      background: var(--glass);
-      backdrop-filter: blur(8px);
+      /* Solid, no backdrop blur: it sits over the live 3D view and was recomputed every frame. */
+      background: rgba(15, 23, 42, 0.82);
       border: 1px solid var(--border);
       color: var(--text);
       padding: 6px 10px;
@@ -411,8 +411,9 @@
          the top and cannot be scrolled to. margin:auto on the card centres it only when it fits. */
       align-items: flex-start;
       justify-content: center;
-      background: radial-gradient(circle at center, rgba(10, 16, 28, 0.28), rgba(8, 12, 22, 0.8));
-      backdrop-filter: blur(4px);
+      /* No backdrop blur: a full-screen blur over the live 3D view is recomputed every frame,
+         which on a phone costs battery on every menu and summary screen. */
+      background: radial-gradient(circle at center, rgba(10, 16, 28, 0.42), rgba(8, 12, 22, 0.86));
       z-index: 20;
       padding: 56px 16px 16px; /* top clears the toolbar buttons */
       overflow-y: auto;

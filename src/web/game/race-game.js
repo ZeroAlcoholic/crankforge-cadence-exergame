@@ -33,6 +33,7 @@ import { startFinalStretch, stepFinalStretch } from './final-stretch.js';
 import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
+import { FramePacer } from './frame-pacer.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
@@ -58,6 +59,7 @@ export class GrandTourGame {
     this.session = new RideSession();
     this._navGen = 0;
     this.quality = new AdaptiveQuality();
+    this.pacer = new FramePacer();
     this.userBloom = true;
     this.adapter = new SensorAdapter({
       onPacket: (pkt) => this._onSensorPacket(pkt),
@@ -1032,11 +1034,19 @@ export class GrandTourGame {
 
   _loop(nowMs) {
     requestAnimationFrame((t) => this._loop(t));
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this._lastFrameMs) / 1000));
+    if (!this.pacer.frameDue(nowMs, this.phase)) return;
+    const dt = Math.min(this.pacer.maxDtSec(this.phase), Math.max(0.001, (nowMs - this._lastFrameMs) / 1000));
     this._lastFrameMs = nowMs;
 
-    this._fpsFrames++;
-    this._fpsAccum += dt;
+    // FPS is measured over riding frames only: a window that spans a pause would mix in
+    // the slower idle frames and could cost render quality for nothing.
+    if (this.phase === 'playing') {
+      this._fpsFrames++;
+      this._fpsAccum += dt;
+    } else {
+      this._fpsFrames = 0;
+      this._fpsAccum = 0;
+    }
     if (this._fpsAccum >= 1.0) {
       this.fps = this._fpsFrames / this._fpsAccum;
       if (this.phase === 'playing' && this.elapsedSec > 2) {
@@ -1116,6 +1126,7 @@ export class GrandTourGame {
       rivals: this.phase === 'warmup' ? [] : this.rivals,
     });
 
+    if (!this.pacer.hudDue(nowMs)) return;
     const base = this.profile.rpmBase || 74;
     this.ui.onHudTick({
       phase: this.phase,

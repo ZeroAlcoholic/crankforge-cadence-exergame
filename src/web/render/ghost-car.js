@@ -6,6 +6,16 @@
  * blending summed the overlaps to white and lit the bloom pass: a white blob beside the car.
  */
 import * as THREE from 'three';
+import { ghostKeepsPart, ghostDepthPart } from './car-parts.js';
+
+/** Clone of `source` with only the meshes `keep` accepts. */
+function prunedClone(source, keep) {
+  const copy = source.clone(true);
+  const drop = [];
+  copy.traverse((o) => { if (o.isMesh && !keep(o.name)) drop.push(o); });
+  for (const o of drop) o.removeFromParent();
+  return copy;
+}
 
 export const GHOST_LANE = 1.7;
 const COLOR = { pb: 0x7dd3fc, gold: 0xfacc15 };
@@ -38,7 +48,7 @@ export class GhostCar {
     // and glass at renderOrder 0): as an opaque pass it cut a car-shaped hole in all of them.
     this.depthMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
     if (sourceCar) {
-      const depth = sourceCar.clone(true);
+      const depth = prunedClone(sourceCar, ghostDepthPart);
       depth.traverse((o) => {
         if (o.isMesh) {
           o.material = this.depthMat;
@@ -48,7 +58,7 @@ export class GhostCar {
         }
       });
       this.group.add(depth);
-      const body = sourceCar.clone(true);
+      const body = prunedClone(sourceCar, ghostKeepsPart);
       body.traverse((o) => {
         if (o.isMesh) {
           o.material = this.materials.pb;
