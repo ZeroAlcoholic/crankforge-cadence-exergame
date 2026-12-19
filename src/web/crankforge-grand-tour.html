@@ -403,6 +403,19 @@
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
     /* Overlays */
+    .standby {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+      cursor: pointer;
+    }
+    .standby.visible { display: flex; }
+    .standby-text { color: #475569; font-size: 20px; text-align: center; line-height: 1.6; }
+    .standby-text span { font-size: 14px; }
     .overlay {
       position: fixed;
       inset: 0;
@@ -690,7 +703,13 @@
     <div class="card">
       <h1>⏸️ 已自動暫停</h1>
       <p class="sub">偵測到停踩超過 6 秒。重新踩踏即可無縫恢復騎乘！</p>
+      <p class="sub">2 分鐘沒動作會進入待機省電。</p>
     </div>
+  </div>
+
+  <!-- Standby: black screen (OLED pixels off), nothing drawn behind it -->
+  <div id="ovStandby" class="standby" aria-live="polite">
+    <div class="standby-text">💤 待機中<br><span>踩踏板或點一下螢幕繼續</span></div>
   </div>
 
   <!-- Commercial Summary Card -->
@@ -757,6 +776,7 @@
     import { courseVersion, currentBestScore } from './game/stage-records.js';
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
     import { setupFullscreen } from './ui/fullscreen.js';
+    import { ScreenWake } from './ui/screen-wake.js';
 
     function formatRaceTime(sec) {
       const t = Math.max(0, sec);
@@ -788,16 +808,8 @@
     }
 
     const $ = (id) => document.getElementById(id);
-    async function requestWakeLock() {
-      try {
-        if ('wakeLock' in navigator && document.visibilityState === 'visible') {
-          await navigator.wakeLock.request('screen');
-        }
-      } catch {}
-    }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && (game.phase === 'playing' || game.phase === 'warmup')) requestWakeLock();
-    });
+    // Screen stays on while the game is awake; standby releases it so the phone can sleep.
+    const screenWake = new ScreenWake();
 
     const DEBUG_HUD = new URLSearchParams(location.search).has('debug');
     if (DEBUG_HUD) document.body.classList.add('debug-hud');
@@ -927,7 +939,11 @@
         $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' || phase === 'warmup' ? 'inline-block' : 'none';
         document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused' || phase === 'warmup');
         $('demoBar').classList.toggle('show', (phase === 'playing' || phase === 'warmup') && game.adapter.mode === 'keyboard');
-        if (phase === 'playing' || phase === 'warmup') requestWakeLock();
+        screenWake.set(!game.standby.active);
+      },
+      onStandby(active) {
+        $('ovStandby').classList.toggle('visible', active);
+        screenWake.set(!active);
       },
       onWarmup(w) {
         $('warmRpm').textContent = Math.round(w.rpm);
@@ -1152,6 +1168,18 @@
     const game = new GrandTourGame(ui);
     if (DEBUG_HUD) window.__crankforge = game; // inspection hook for ?debug sessions only
     game.init();
+    // Any touch, click or key keeps the game awake (and wakes it from standby). Capture phase,
+    // so the tap that wakes the game is seen even if a control below stops it.
+    document.addEventListener('pointerdown', () => game.noteUserActivity(), { capture: true, passive: true });
+    document.addEventListener('keydown', (e) => {
+      // The key that wakes the game must not also press the focused button.
+      if (game.standby.active) e.preventDefault();
+      game.noteUserActivity();
+    }, { capture: true });
+    // Turning the screen back on is the rider coming back.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') game.noteUserActivity();
+    });
     setupFullscreen({ toggle: $('btnFullscreen'), autoEnter: [$('stageGrid'), $('btnDemo')], onError: showToast });
 
     const cr10Row = $('cr10Row');

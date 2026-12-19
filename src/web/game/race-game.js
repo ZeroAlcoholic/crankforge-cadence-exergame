@@ -34,6 +34,7 @@ import { startObjectives, briefing, stepObjectives, finishObjectives, objectives
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { FramePacer } from './frame-pacer.js';
+import { createStandby, stepStandby, noteActivity } from './standby-control.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
@@ -60,6 +61,7 @@ export class GrandTourGame {
     this._navGen = 0;
     this.quality = new AdaptiveQuality();
     this.pacer = new FramePacer();
+    this.standby = createStandby();
     this.userBloom = true;
     this.adapter = new SensorAdapter({
       onPacket: (pkt) => this._onSensorPacket(pkt),
@@ -452,6 +454,11 @@ export class GrandTourGame {
     this._startRace();
   }
 
+  /** A tap or key press on the page: keeps the game awake, or wakes it from standby. */
+  noteUserActivity() {
+    noteActivity(this);
+  }
+
   returnToTitle() {
     this.phase = 'title';
     this._navGen++;
@@ -487,13 +494,16 @@ export class GrandTourGame {
 
   _onSensorPacket(pkt) {
     const res = this.pipeline.ingestPacket(pkt);
+    // Any packet that shows the crank turned is activity, whatever the sanitizer made of it:
+    // after standby the first one always comes back as a sleep reset, not as valid.
+    if (res.deltaRev > 0) noteActivity(this);
     if (res.kind === 'valid') {
       this.bleCoastHoldSec = 0;
       if (this.phase === 'ready') {
         this.readyCrankCount += res.deltaRev;
         this.ui.onReadyCranks(this.readyCrankCount);
         if (this.readyCrankCount >= 3) this._beginWarmupOrRace();
-      } else if (this.phase === 'paused') {
+      } else if (this.phase === 'paused' && !this.standby.active) {
         this.phase = 'playing';
         this.quality.resetRun();
         this.idleStopSec = 0;
@@ -1034,7 +1044,13 @@ export class GrandTourGame {
 
   _loop(nowMs) {
     requestAnimationFrame((t) => this._loop(t));
-    if (!this.pacer.frameDue(nowMs, this.phase)) return;
+    if (!this.pacer.frameDue(nowMs, this.standby.active ? 'standby' : this.phase)) return;
+    if (stepStandby(this, nowMs)) {
+      // Nothing is drawn, but the sensor keeps being read: pedalling must wake the game.
+      this.adapter.update(Math.min(0.5, (nowMs - this._lastFrameMs) / 1000), nowMs);
+      this._lastFrameMs = nowMs; // no game time passes in standby
+      return;
+    }
     const dt = Math.min(this.pacer.maxDtSec(this.phase), Math.max(0.001, (nowMs - this._lastFrameMs) / 1000));
     this._lastFrameMs = nowMs;
 

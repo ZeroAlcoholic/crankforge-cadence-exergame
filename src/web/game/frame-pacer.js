@@ -13,6 +13,8 @@ const RIDING_PHASES = new Set(['playing', 'warmup']);
 /** Phases with no one riding. A phase in neither set is an error, not a guess. */
 const IDLE_PHASES = new Set(['loading', 'title', 'ready', 'paused', 'finished']);
 export const IDLE_FPS = 20;
+/** Standby draws nothing; the loop only checks a few times a second whether to wake. */
+export const STANDBY_FPS = 2;
 /** Longest frame step the simulation takes while riding; longer gaps are hitches, not time. */
 const RIDING_MAX_DT_SEC = 0.05;
 export const HUD_HZ = 15;
@@ -39,7 +41,9 @@ export class FramePacer {
   /** Whether the loop should run this frame. */
   frameDue(nowMs, phase) {
     if (!Number.isFinite(nowMs)) throw new Error(`FramePacer: time must be a number, got ${nowMs}`);
-    if (RIDING_PHASES.has(phase) || (isIdle(phase) && dueAt(this._lastFrameMs, nowMs, IDLE_FPS))) {
+    const due = RIDING_PHASES.has(phase)
+      || (phase === 'standby' ? dueAt(this._lastFrameMs, nowMs, STANDBY_FPS) : isIdle(phase) && dueAt(this._lastFrameMs, nowMs, IDLE_FPS));
+    if (due) {
       this._lastFrameMs = nowMs;
       return true;
     }

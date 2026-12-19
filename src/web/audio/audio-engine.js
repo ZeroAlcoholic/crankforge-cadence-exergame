@@ -308,6 +308,24 @@ export class AudioEngine {
     this._selectTrack(stageMusic(stageId).final);
   }
 
+  /**
+   * Standby: silence everything and suspend the audio context, so the audio thread stops
+   * processing (reverb and filters keep running on silence otherwise).
+   */
+  sleep() {
+    if (!this.initialized) return;
+    this.stop();
+    Tone.getContext().rawContext.suspend().catch((err) => console.warn('[audio] suspend failed:', err));
+  }
+
+  wake() {
+    if (!this.initialized) return;
+    Tone.getContext().rawContext.resume().catch((err) => {
+      console.error('[audio] resume after standby failed:', err);
+      this.onWarning('🔇 待機後聲音沒有恢復，點一下螢幕再試');
+    });
+  }
+
   /** Title and summary screens. */
   playMenuMusic() {
     this._selectTrack(MENU_MUSIC);
