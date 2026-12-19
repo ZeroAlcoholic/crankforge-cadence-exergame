@@ -29,6 +29,7 @@ import { playFeedback, feedbackForEvent } from './feedback-catalog.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
 import { startPowerUps, stepPowerUps, absorbFailWithShield, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
+import { startFinalStretch, stepFinalStretch } from './final-stretch.js';
 import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
@@ -51,7 +52,7 @@ export class GrandTourGame {
     this.store = new CrankforgeStore();
     this.profile = { rpmBase: 74, totalRides: 0, totalKm: 0, bestScore: 0, stageRecords: {} };
     this.mapper = new GameplayMapper({ rpmBase: 74 });
-    this.audio = new AudioEngine();
+    this.audio = new AudioEngine({ onWarning: (m) => this.ui.showToast(m) });
     this.renderer = new RoadWorldRenderer(ui.viewport);
     this.haptics = new HapticFeedback();
     this.session = new RideSession();
@@ -293,6 +294,7 @@ export class GrandTourGame {
     this.laneOffset = 0;
     this.parkourTelegraph = null;
     this.parkourOut = { ...this.parkourOut, yOffset: 0, airborne: false, state: 'running', activeCollapse: null };
+    this.audio.setStageMusic(this.stageId);
     this.audio.start();
     this.ui.onPhaseChange('warmup');
   }
@@ -427,11 +429,13 @@ export class GrandTourGame {
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
     startPowerUps(this);
     startScoreRecord(this);
+    startFinalStretch(this);
     startRideEvents(this);
     startKickers(this);
     startPace(this);
     startObjectives(this);
 
+    this.audio.setStageMusic(this.stageId);
     this.audio.start();
     this.ui.onPhaseChange('playing');
     // One start panel: a separate start toast would cover the ghost and goal lines.
@@ -452,6 +456,7 @@ export class GrandTourGame {
     this.session.reset();
     if (this._storedRpmBase) this.profile = { ...this.profile, rpmBase: this._storedRpmBase };
     this.audio.stop();
+    this.audio.playMenuMusic();
     if (this.adapter.mode === 'keyboard' || this.adapter.mode === 'replay') {
       this.adapter.stop();
     }
@@ -513,7 +518,7 @@ export class GrandTourGame {
       }
     }
     this.score += 1000 * this.feverTier;
-    playFeedback(this, 'final_lap');
+    playFeedback(this, 'lap');
     this.ui.showToast(`🏁 進入最後決戰圈（第 ${this.lap}/${this.currentStage.laps} 圈）！對手全力提速！`);
   }
 
@@ -894,6 +899,7 @@ export class GrandTourGame {
 
     stepPowerUps(this, dt);
     stepScoreRecord(this);
+    stepFinalStretch(this);
     const completedLaps = Math.floor(this.totalDistanceM / this.course.totalLength);
     if (completedLaps >= this.currentStage.laps) {
       this._finishRace();
@@ -911,6 +917,8 @@ export class GrandTourGame {
       this.rehitPeakAvgRpm = Math.max(this.rehitPeakAvgRpm, this.pipeline.endSprintAudit());
     }
     this.audio.stop();
+    playFeedback(this, 'race_finish');
+    this.audio.playMenuMusic();
 
     if (this.currentStage.mechanics.bossDuel && this.rank === 1) {
       this.score += 3000;

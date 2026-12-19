@@ -1174,6 +1174,7 @@ export class RoadWorldRenderer {
       this.ghostCar.group.visible = show;
       if (show) {
         this.ghostCar.setKind(state.ghostKind || 'pb');
+        this.ghostCar.setFade(state.ghostDistanceM - state.distanceM);
         this._placeOnRoad(this.ghostCar.group, state.ghostDistanceM, GHOST_LANE);
       }
     }

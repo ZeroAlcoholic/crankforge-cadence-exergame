@@ -129,3 +129,19 @@ test('medal doubles points for its time; paint pickup fills the nitro gauge', as
   stepRideEvents(game, DT, 0);
   assert.ok(Math.abs(game.nitroGauge - Math.min(1, before + NITRO_GAUGE_GAIN)) < 1e-9, `gauge ${game.nitroGauge}`);
 });
+
+test('final stretch: once, at 70 % of the race; not before', async () => {
+  const { inFinalStretch, stepFinalStretch } = await import('../src/web/game/final-stretch.js');
+  assert.equal(inFinalStretch(690, 1000), false);
+  assert.equal(inFinalStretch(700, 1000), true);
+  assert.throws(() => inFinalStretch(1, 0));
+  const { game, toasts } = race();
+  const len = game.course.totalLength * game.currentStage.laps;
+  game.totalDistanceM = len * 0.5;
+  stepFinalStretch(game);
+  assert.equal(toasts.filter((m) => m.includes('最後衝刺')).length, 0);
+  game.totalDistanceM = len * 0.75;
+  stepFinalStretch(game);
+  stepFinalStretch(game);
+  assert.equal(toasts.filter((m) => m.includes('最後衝刺')).length, 1);
+});

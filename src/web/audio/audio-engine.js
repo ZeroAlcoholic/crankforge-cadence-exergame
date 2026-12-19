@@ -10,6 +10,8 @@
 
 import * as Tone from 'tone';
 import { cueSteps } from './sfx-cues.js';
+import { MusicPlayer } from './music-player.js';
+import { stageMusic, MENU_MUSIC } from './music-tracks.js';
 
 const PENTATONIC = ['D4', 'F4', 'G4', 'A4', 'C5', 'D5', 'F5', 'A5'];
 const BASS_SEQ = [
@@ -19,8 +21,11 @@ const BASS_SEQ = [
 const ARP_SEQ = ['D4', 'A4', 'F5', 'A4', 'C5', 'G4', 'F4', 'A4'];
 
 export class AudioEngine {
-  constructor({ onBeat } = {}) {
+  constructor({ onBeat, onWarning } = {}) {
     this.onBeat = onBeat || (() => {});
+    this.onWarning = onWarning || (() => {});
+    this.music = null;
+    this._track = null; // track asked for before init
     this.initialized = false;
     this.muted = false;
     this.running = false;
@@ -68,7 +73,18 @@ export class AudioEngine {
     await Tone.start();
     Tone.getDestination().volume.value = -6;
 
-    this.limiter = new Tone.Limiter(-2).toDestination();
+    // Last stage: a peak guard after the limiter, which alone let a fanfare over a music
+    // crossfade overshoot to clipping. Unity below 0.7 (the mix is untouched), then a tanh
+    // knee to full scale. A plain tanh curve raised and coloured the whole mix.
+    this.softClip = new Tone.WaveShaper((x) => {
+      const a = Math.abs(x);
+      return a <= 0.7 ? x : Math.sign(x) * (0.7 + 0.3 * Math.tanh((a - 0.7) / 0.3));
+    }, 4096).toDestination();
+    this.softClip.oversample = '2x';
+    this.limiter = new Tone.Limiter(-4).connect(this.softClip);
+    // Feedback cues skip the effort filter: the music may go dull when the rider eases off,
+    // a cue telling them what happened must not.
+    this.cueBus = new Tone.Volume(8).connect(this.limiter);
     this.masterFilter = new Tone.Filter({
       type: 'lowpass',
       frequency: 4400,
@@ -129,7 +145,7 @@ export class AudioEngine {
       oscillator: { type: 'sine' },
       envelope: { attack: 0.005, decay: 0.16, sustain: 0.05, release: 0.35 },
       volume: -9,
-    }).connect(this.delay);
+    }).connect(this.cueBus);
 
     // Warm Pad Synth (Oasis / Sprint Telegraph)
     this.padSynth = new Tone.PolySynth(Tone.Synth, {
@@ -137,10 +153,10 @@ export class AudioEngine {
       oscillator: { type: 'sine' },
       envelope: { attack: 0.25, decay: 0.5, sustain: 0.5, release: 1.2 },
       volume: -14,
-    }).connect(this.reverb);
+    }).connect(this.cueBus);
 
     // SFX whoosh: its own noise voice, so cues never steal the music's hi-hat.
-    this.whooshFilter = new Tone.Filter({ type: 'bandpass', frequency: 1800, Q: 0.8 }).connect(this.masterFilter);
+    this.whooshFilter = new Tone.Filter({ type: 'bandpass', frequency: 1800, Q: 0.8 }).connect(this.cueBus);
     this.whoosh = new Tone.NoiseSynth({
       noise: { type: 'pink' },
       envelope: { attack: 0.02, decay: 0.2, sustain: 0.1, release: 0.15 },
@@ -151,6 +167,11 @@ export class AudioEngine {
     this.rumbleGain = new Tone.Gain(0).connect(this.masterFilter);
     this.rumbleFilter = new Tone.Filter({ type: 'lowpass', frequency: 180 }).connect(this.rumbleGain);
     this.rumble = new Tone.Noise('brown').connect(this.rumbleFilter);
+
+    // Recorded music goes through the effort filter; clips go straight to the limiter.
+    this.music = new MusicPlayer(this.masterFilter, this.limiter, { onWarning: (m) => this.onWarning(m) });
+    this.music.loadSamples();
+    if (this._track) this.music.select(this._track);
     this.rumble.start();
 
     const transport = Tone.getTransport();
@@ -161,9 +182,12 @@ export class AudioEngine {
       const step = this._stepIdx % 16;
       this._stepIdx++;
 
+      // With a recorded track playing, the synth band would clash with its tempo: only the
+      // beat callback and the rider's own crank plucks stay.
+      const band = !this.music?.active;
       if (step % 2 === 0) {
         const beatIdx = step / 2;
-        if (!this.oasisActive && this.intensity > 0.08) {
+        if (band && !this.oasisActive && this.intensity > 0.08) {
           this.kick.triggerAttackRelease('C1', '8n', Math.max(time, this._lastVoiceTime.kick + 0.01));
           this._lastVoiceTime.kick = Math.max(time, this._lastVoiceTime.kick + 0.01);
         }
@@ -172,17 +196,17 @@ export class AudioEngine {
         }, time);
       }
 
-      if (!this.oasisActive && step % 2 === 1 && this.intensity > 0.35) {
+      if (band && !this.oasisActive && step % 2 === 1 && this.intensity > 0.35) {
         this.hat.triggerAttackRelease('32n', time, 0.35 + this.intensity * 0.5);
       }
 
-      if (!this.oasisActive && this.intensity > 0.18) {
+      if (band && !this.oasisActive && this.intensity > 0.18) {
         const note = BASS_SEQ[step];
         const vel = step % 2 === 0 ? 0.85 : 0.55;
         this.bass.triggerAttackRelease(note, '16n', time, vel);
       }
 
-      if (this.feverActive && !this.oasisActive) {
+      if (band && this.feverActive && !this.oasisActive) {
         const arpNote = ARP_SEQ[step % ARP_SEQ.length];
         this.arpSynth.triggerAttackRelease(arpNote, '16n', time, 0.5);
       }
@@ -197,6 +221,7 @@ export class AudioEngine {
     this._lastStepAudioTime = Tone.now();
     Tone.getTransport().start('+0.05');
     this.running = true;
+    this.music?.resume();
   }
 
   stop() {
@@ -204,6 +229,7 @@ export class AudioEngine {
     // Pause, finish and title all stop here: a chase rumble must not outlive the ride.
     this._rumbleLevel = 0;
     this.rumbleGain.gain.rampTo(0, 0.2);
+    this.music?.pause();
     if (!this.running) return;
     Tone.getTransport().stop();
     this.running = false;
@@ -269,9 +295,41 @@ export class AudioEngine {
   }
 
   /** Play a named cue from sfx-cues.js. An unknown name throws: a typo must not go silent. */
-  playCue(name) {
+  /** Music for a stage (main loop); its final-lap version starts loading too. */
+  setStageMusic(stageId) {
+    const m = stageMusic(stageId);
+    this._selectTrack(m.main);
+    // Only this stage's tracks and the menu stay open; others are released.
+    this.music?.keepOnly(m.main, m.final, MENU_MUSIC);
+  }
+
+  /** Last lap: crossfade to the faster version of the stage's tune. */
+  setFinalLapMusic(stageId) {
+    this._selectTrack(stageMusic(stageId).final);
+  }
+
+  /** Title and summary screens. */
+  playMenuMusic() {
+    this._selectTrack(MENU_MUSIC);
+    // The effort filter is only driven during a ride; it may be shut from a stop.
+    this.masterFilter?.frequency.rampTo(4400, 0.5);
+    this.music?.resume();
+  }
+
+  _selectTrack(name) {
+    this._track = name;
+    this.music?.select(name);
+  }
+
+  /**
+   * @param {string} name synth cue (sfx-cues.js)
+   * @param {string} [sample] recorded clip to play instead, once it is loaded
+   * @param {boolean} [queue] wait for the clip before it (end-of-ride run) instead of overlapping
+   */
+  playCue(name, sample, queue = false) {
     const steps = cueSteps(name);
     if (!this.initialized || this.muted) return;
+    if (sample && this.music.playSample(sample, { queue })) return;
     const now = Tone.now() + 0.01;
     for (const st of steps) {
       const t = this._safeTime(st.v, now + st.t);
