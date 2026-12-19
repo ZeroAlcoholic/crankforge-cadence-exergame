@@ -23,9 +23,10 @@ import { TELEGRAPH_RANGE_M } from './parkour-physics.js';
 export const PICKUP_AHEAD_M = 160;
 export const PICKUP_COLLECT_RADIUS_M = 4;
 export const PICKUP_KINDS = Object.freeze({
-  flag: Object.freeze({ effort: 0.95, points: 300, icon: '🚩', label: '旗幟' }),
-  paint: Object.freeze({ effort: 1.08, points: 500, icon: '🎨', label: '換色塗裝' }),
-  medal: Object.freeze({ effort: 1.2, points: 1000, icon: '🏅', label: '獎章' }),
+  // The label names what the pickup gives (power-ups.js), so the rider knows why to chase it.
+  flag: Object.freeze({ effort: 0.95, points: 300, icon: '🛡️', label: '護盾旗' }),
+  paint: Object.freeze({ effort: 1.08, points: 500, icon: '🚀', label: '氮氣塗裝' }),
+  medal: Object.freeze({ effort: 1.2, points: 1000, icon: '⭐', label: '雙倍獎章' }),
 });
 const KIND_WEIGHTS = [['flag', 0.45], ['paint', 0.33], ['medal', 0.22]];
 
@@ -182,10 +183,12 @@ export class RideEvents {
    * @param {{distanceM:number, worldSpeedMs:number, grade:number, dt:number, running:boolean,
    *   mods?:{drafting?:boolean, feverTier?:number}}} s
    *   running: false while an obstacle fail/rewind is playing; timers and the pursuer hold.
+   *   useShield: called when the pursuer reaches the rider; true if a shield took the hit, which
+   *   then neither counts as a catch nor can end the chase.
    *   mods: the rider's lasting speed modifiers. Pickup timers and the pursuer use the same
    *   ones, so the goals stay cadence goals instead of getting easier as FEVER stacks up.
    */
-  step({ distanceM, worldSpeedMs, grade = 0, dt, running, mods = {} }) {
+  step({ distanceM, worldSpeedMs, grade = 0, dt, running, mods = {}, useShield = () => false }) {
     const events = [];
     if (!running) return events;
 
@@ -222,7 +225,11 @@ export class RideEvents {
       const ease = Math.max(0.8, 1 - PURSUER_EASE_PER_CATCH * c.catches);
       const pursuer = targetWorldSpeed(PURSUER_EFFORT, grade, mods) * ease;
       c.gapM += (worldSpeedMs - pursuer) * dt;
-      if (c.gapM <= 0) {
+      if (c.gapM <= 0 && useShield()) {
+        c.gapM = CHASE_RESET_GAP_M;
+        c.close = false;
+        events.push({ type: 'chase_shielded', chase: c });
+      } else if (c.gapM <= 0) {
         c.catches += 1;
         c.gapM = CHASE_RESET_GAP_M;
         c.close = false;

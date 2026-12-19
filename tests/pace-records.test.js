@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateStageRecord, courseVersion } from '../src/web/game/stage-records.js';
+import { updateStageRecord, courseVersion, currentBestScore, topRidesForStage, SCORING_VERSION } from '../src/web/game/stage-records.js';
 import { GhostRecorder, GhostPlayback } from '../src/web/game/ghost-pace.js';
 import { medalTable, medalFor } from '../src/web/game/medal-pace.js';
 import { nextMedalGap, pickGhost } from '../src/web/game/ride-pace-feedback.js';
@@ -154,4 +154,44 @@ test('the ghost car leaves the road once its run is over, and stays during auto-
   game.phase = 'title';
   game.elapsedSec = 0.5;
   assert.equal(ghostDistance(game), null);
+});
+
+// Kicker ramps and power-ups add points, so a best score from older scoring rules is not a
+// fair target; a best time is about the course and stays.
+test('older scoring rules: the time record stands, the score record restarts and is kept as legacy', () => {
+  const old = { version: 'v1', bestGrade: 'A', bestScore: 50000, bestSec: 180, bestMedal: null, clears: 4, ghost: null }; // no scoreVersion
+  assert.equal(currentBestScore(old, 'v1'), 0, 'old-rules best is not shown as the target');
+  const up = updateStageRecord(old, ride(190, { score: 30000 }), 'v1');
+  assert.equal(up.record.bestSec, 180, 'time record kept');
+  assert.equal(up.newBestTime, false);
+  assert.equal(up.record.bestScore, 30000, 'score record restarts under the new rules');
+  assert.equal(up.newBestScore, false, 'the first score under new rules is not announced as beating anything');
+  assert.equal(up.record.scoreVersion, SCORING_VERSION);
+  assert.equal(up.record.legacy.bestScore, 50000);
+  assert.equal(currentBestScore(up.record, 'v1'), 30000);
+
+  const better = updateStageRecord(up.record, ride(195, { score: 31000 }), 'v1');
+  assert.equal(better.newBestScore, true);
+  assert.equal(better.previousBestScore, 30000);
+  const worse = updateStageRecord(better.record, ride(170, { score: 100 }), 'v1');
+  assert.equal(worse.newBestScore, false);
+  assert.equal(worse.record.bestScore, 31000);
+  assert.equal(worse.newBestTime, true);
+  assert.equal(currentBestScore(worse.record, 'v2'), 0, 'another course version shows no best');
+});
+
+test('stage top rides: own real rides on this course and rules, best score first', () => {
+  const base = { stageId: 'a', courseVersion: 'v1', scoreVersion: SCORING_VERSION, simulated: false, at: 't' };
+  const rides = [
+    { ...base, id: 1, score: 500, sec: 200 },
+    { ...base, id: 2, score: 900, sec: 210 },
+    { ...base, id: 3, score: 900, sec: 190 },
+    { ...base, id: 4, score: 9999, simulated: true },
+    { ...base, id: 5, score: 9999, stageId: 'b' },
+    { ...base, id: 6, score: 9999, courseVersion: 'v0' },
+    { ...base, id: 7, score: 9999, scoreVersion: undefined },
+    ...[10, 11, 12, 13].map((id) => ({ ...base, id, score: id, sec: 300 })),
+  ];
+  const top = topRidesForStage(rides, { stageId: 'a', version: 'v1' });
+  assert.deepEqual(top.map((r) => r.id), [3, 2, 1, 13, 12]);
 });

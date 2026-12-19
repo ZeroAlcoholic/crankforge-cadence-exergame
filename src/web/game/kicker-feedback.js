@@ -4,8 +4,10 @@
  */
 import { KickerRun, planKickers } from './kicker-jumps.js';
 import { comboMultiplier, noteCombo } from './ride-events-feedback.js';
+import { playFeedback } from './feedback-catalog.js';
 
 const REWARD = { air: 150, big: 400 };
+const HOOP_REWARD = 300;
 const BIG_BOOST_SEC = 1.4;
 
 export function startKickers(game) {
@@ -18,6 +20,8 @@ export function startKickers(game) {
   }));
   game._kickerPrevLapM = game.totalDistanceM % L;
   game._kickerHopHinted = false;
+  game._kickerHoopHinted = false;
+  game.kickerFlight = null;
   game.renderer.syncKickers?.(game.kickers.kickers);
 }
 
@@ -30,17 +34,28 @@ export function stepKickers(game, dt, effortU) {
   const L = game.course.totalLength;
   const lapM = game.totalDistanceM % L;
   const events = game.kickers.step({
-    prevLapM: game._kickerPrevLapM, lapM, lapLen: L, effortU, dt, parkour: game.parkour,
+    prevLapM: game._kickerPrevLapM, lapM, lapLen: L, effortU, dt,
+    worldSpeedMs: game.worldSpeedMs, parkour: game.parkour,
   });
   game._kickerPrevLapM = lapM;
   // The parkour result was taken before the kicker moved the car this frame.
   game.parkourOut = { ...game.parkourOut, yOffset: game.parkour.yOffset, airborne: game.parkour.airborne };
   game.kickerAhead = game.kickers.ahead(lapM, L);
+  const f = game.kickers.flight;
+  game.kickerFlight = f ? { id: f.kicker.id, hoopM: f.hoopM, hoopTaken: f.hoopTaken, tier: f.tier } : null;
 
   for (const ev of events) {
     if (ev.type === 'kicker_launch') {
-      game.haptics.pulse(`kicker_${ev.tier}`);
-      if (ev.tier === 'big') game.audio.playFeverTrigger();
+      playFeedback(game, `kicker_launch_${ev.tier}`);
+      continue;
+    }
+    if (ev.type === 'kicker_hoop') {
+      noteCombo(game, true);
+      const pts = Math.round(HOOP_REWARD * game.feverTier * comboMultiplier(game.combo));
+      game.score += pts;
+      game.haul.hoops += 1;
+      playFeedback(game, 'kicker_hoop');
+      game.ui.showToast(`💫 穿過金環！+${pts}`);
       continue;
     }
     if (ev.tier === 'hop') {
@@ -51,14 +66,13 @@ export function stepKickers(game, dt, effortU) {
     noteCombo(game, true);
     const pts = Math.round(REWARD[ev.tier] * game.feverTier * comboMultiplier(game.combo));
     game.score += pts;
-    game.renderer.spawnBurstAtPlayer(ev.tier === 'big' ? 26 : 12);
-    game.renderer.triggerShake(ev.tier === 'big' ? 0.4 : 0.22);
+    playFeedback(game, `kicker_land_${ev.tier}`);
     if (ev.tier === 'big') {
       game.boostTimer = Math.max(game.boostTimer, BIG_BOOST_SEC);
       game.ui.showToast(`🛫 高空大飛躍！落地加速 +${pts}`);
     } else {
-      game.audio.playPrismCollect(2, true);
-      game.ui.showToast(`✈️ 飛躍跳台 +${pts}`);
+      game.ui.showToast(`✈️ 飛躍跳台 +${pts}${game._kickerHoopHinted ? '' : '｜跳台燈變金色時起跳才穿得過金環'}`);
+      game._kickerHoopHinted = true;
     }
   }
 }

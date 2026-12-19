@@ -28,6 +28,21 @@ export const RUNUP_TAU_SEC = 0.8;
 /** The next kicker's lip shows its tier from this far ahead. */
 export const KICKER_SHOW_M = 140;
 
+/**
+ * Where the gold hoop of a kicker hangs: at the big jump's peak, which is the lip plus the
+ * rise time at the rider's world speed. A fixed typical speed put the hoop past the peak on
+ * slow stages, where the car was already falling under it.
+ */
+export function hoopLeadM(worldSpeedMs) {
+  if (!Number.isFinite(worldSpeedMs)) throw new Error(`kicker: speed must be a number, got ${worldSpeedMs}`);
+  return kickerArc('big').timeToPeak * Math.max(0, worldSpeedMs);
+}
+
+/** True when the move prevM -> curM (one lap, may wrap) passes point p. */
+function crossed(prevM, curM, p) {
+  return prevM <= curM ? prevM < p && p <= curM : prevM < p || p <= curM;
+}
+
 /** Effort u (cadence / baseline) each tier needs at the lip; rise above the lip; rise time. */
 export const KICKER_TIERS = Object.freeze({
   hop: Object.freeze({ effort: 0, riseM: 0.45, riseSec: 0.2, slowMoSec: 0 }),
@@ -87,7 +102,8 @@ export function rampHeightAt(kickers, d) {
 export class KickerRun {
   constructor(kickers) {
     this.kickers = kickers;
-    this.flight = null; // { kicker, tier } while airborne from a kicker
+    this.flight = null; // { kicker, tier, hoopM, hoopTaken } while airborne from a kicker
+    this.speedMs = 0;
     this.onRamp = false;
     this.runupU = null; // run-up effort: u averaged over RUNUP_TAU_SEC
   }
@@ -109,16 +125,21 @@ export class KickerRun {
       if (d <= KICKER_SHOW_M && (!best || d < best.distAheadM)) best = { kicker: k, distAheadM: d };
     }
     if (!best) return null;
-    return { ...best, tier: kickerTier(this.runupU ?? 0) };
+    const hoopM = (best.kicker.lipM + hoopLeadM(this.speedMs)) % lapLen;
+    return { ...best, tier: kickerTier(this.runupU ?? 0), hoopM };
   }
 
   /**
-   * @param {{ prevLapM: number, lapM: number, lapLen: number, effortU: number, dt: number, parkour: object }} p
-   * @returns {{ type: 'kicker_launch'|'kicker_land', tier: string, kicker: object }[]}
+   * @param {{ prevLapM: number, lapM: number, lapLen: number, effortU: number, dt: number,
+   *   worldSpeedMs: number, parkour: object }} p world speed: distance per (slowed) game second
+   * @returns {{ type: 'kicker_launch'|'kicker_land'|'kicker_hoop', tier: string, kicker: object }[]}
    */
-  step({ prevLapM, lapM, lapLen, effortU, dt, parkour }) {
+  step({ prevLapM, lapM, lapLen, effortU, dt, worldSpeedMs, parkour }) {
     const events = [];
     const runupU = this._trackRunup(effortU, dt);
+    if (!Number.isFinite(worldSpeedMs)) throw new Error(`kicker: speed must be a number, got ${worldSpeedMs}`);
+    // A stop or a rewind (speed 0) must not pull the next hoop back onto the lip.
+    if (parkour.state === 'running' && worldSpeedMs > 0) this.speedMs = worldSpeedMs;
     if (this.flight && !parkour.airborne) {
       // Landed, or the flight was cut short by a fail/rewind; only a real landing pays.
       if (parkour.state === 'running') events.push({ type: 'kicker_land', ...this.flight });
@@ -133,14 +154,17 @@ export class KickerRun {
     this.onRamp = rampY > 0;
     const moved = lapM >= prevLapM ? lapM - prevLapM : lapM + lapLen - prevLapM;
     if (moved <= 0 || moved > 50) return events; // standing, or a rewind/teleport: no launch
+    const f = this.flight;
+    if (f && f.tier === 'big' && !f.hoopTaken && crossed(prevLapM, lapM, f.hoopM)) {
+      f.hoopTaken = true;
+      events.push({ type: 'kicker_hoop', tier: f.tier, kicker: f.kicker });
+    }
     for (const k of this.kickers) {
-      const crossed = prevLapM <= lapM
-        ? prevLapM < k.lipM && k.lipM <= lapM
-        : prevLapM < k.lipM || k.lipM <= lapM;
-      if (!crossed) continue;
+      if (!crossed(prevLapM, lapM, k.lipM)) continue;
       const tier = kickerTier(runupU);
       if (parkour.launchFree(kickerArc(tier), KICKER_TIERS[tier].slowMoSec)) {
-        this.flight = { kicker: k, tier };
+        // The hoop is fixed at takeoff: it hangs where this jump will peak.
+        this.flight = { kicker: k, tier, hoopM: (k.lipM + hoopLeadM(worldSpeedMs)) % lapLen, hoopTaken: false };
         events.push({ type: 'kicker_launch', tier, kicker: k });
       }
     }

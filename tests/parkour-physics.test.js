@@ -276,3 +276,23 @@ test('High route chosen, then rider stops mid-air: fail resets the route; retry 
   assert.ok(second.evs.some((e) => e.type === 'gap_clear'), 'low clear on retry');
   assert.equal(second.evs.filter((e) => e.type === 'gap_high_clear').length, 0, 'never pulled onto the deck');
 });
+
+// An obstacle prompt is a promise: green must still hold when the rider gets there.
+test('obstacle prompt: a boost that ends before the obstacle does not make it ready', async () => {
+  const { speedOnArrival, boostMultiplier } = await import('../src/web/game/boost-speed.js');
+  const base = 20;
+  const boosted = base * boostMultiplier(1.0, 0);
+  // 60 m at ~23 m/s is ~2.6 s away: a 1 s boost is gone by then.
+  assert.equal(speedOnArrival(boosted, 60, 1.0, 0), base);
+  // 10 m is ~0.4 s away: the boost still counts.
+  assert.equal(speedOnArrival(boosted, 10, 1.0, 0), boosted);
+  assert.equal(speedOnArrival(base * boostMultiplier(0, 6), 60, 0, 6), base * boostMultiplier(0, 6), 'long nitro counts');
+  assert.equal(speedOnArrival(0, 60, 1, 1), 0);
+
+  const pk = new ParkourEngine([{ id: 'b', type: 'barrier', startM: 300, endM: 304, speedMult: 1.12 }], { baseWorldSpeedMs: base });
+  const now = pk.getTelegraph(240, boosted, 0);
+  const honest = pk.getTelegraph(240, boosted, 0, (a) => speedOnArrival(boosted, a, 1.0, 0));
+  assert.equal(now.isReady, true, 'counterexample: judged on the speed of now it looks ready');
+  assert.equal(honest.isReady, false, 'judged on arrival speed it is not');
+  assert.throws(() => pk.getTelegraph(240, boosted, 0, () => NaN));
+});

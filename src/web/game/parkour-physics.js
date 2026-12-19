@@ -142,8 +142,10 @@ export class ParkourEngine {
 
   /**
    * Upcoming-obstacle telegraph, far enough ahead for the rider to ramp up through a sparse sensor.
+   * @param {(aheadM: number) => number} [arrivalSpeed] speed the rider will have on reaching
+   *   the hazard (timed boosts that end first do not count); defaults to the speed of now
    */
-  getTelegraph(distanceM, worldSpeedMs, grade = 0) {
+  getTelegraph(distanceM, worldSpeedMs, grade = 0, arrivalSpeed = null) {
     let nearest = null;
     let bestDist = Infinity;
 
@@ -170,14 +172,16 @@ export class ParkourEngine {
       ? calibrateRequiredSpeed(this.baseWorldSpeedMs, nearest.highMult, 0, grade)
       : null;
 
+    const v = arrivalSpeed ? arrivalSpeed(Math.max(0, bestDist)) : worldSpeedMs;
+    if (!Number.isFinite(v)) throw new Error(`telegraph: arrival speed must be a number, got ${v}`);
     return {
       hazard: nearest,
       distAheadM: Math.max(0, bestDist),
       reqSpeedMs: reqSpeed,
       highSpeedMs: highSpeed,
-      readyRatio: Math.min(1.4, worldSpeedMs / Math.max(1, reqSpeed)),
-      isReady: worldSpeedMs >= reqSpeed,
-      isHighReady: highSpeed !== null && worldSpeedMs >= highSpeed,
+      readyRatio: Math.min(1.4, v / Math.max(1, reqSpeed)),
+      isReady: v >= reqSpeed,
+      isHighReady: highSpeed !== null && v >= highSpeed,
     };
   }
 

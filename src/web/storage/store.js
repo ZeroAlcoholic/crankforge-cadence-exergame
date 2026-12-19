@@ -8,7 +8,7 @@
  */
 
 import { mergeCollection } from '../game/collectibles.js';
-import { updateStageRecord } from '../game/stage-records.js';
+import { updateStageRecord, topRidesForStage } from '../game/stage-records.js';
 
 const DB_NAME = 'crankforge_db';
 const DB_VERSION = 1;
@@ -165,6 +165,18 @@ export class CrankforgeStore {
     }
 
     return { rideId, profile: nextProfile, isNewPb, stageResult, medal: entry.simulated ? null : entry.medal ?? null };
+  }
+
+  /** This stage's top rides (stage-records.topRidesForStage); [] without IndexedDB. */
+  async topRides(stageId, version, n = 5) {
+    const db = await this.open();
+    if (!db) return [];
+    const rides = await new Promise((resolve, reject) => {
+      const req = db.transaction(STORE_RIDES, 'readonly').objectStore(STORE_RIDES).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(new Error(`ride history read failed: ${req.error?.message || 'unknown'}`));
+    });
+    return topRidesForStage(rides, { stageId, version, n });
   }
 
   async updateRideFeedback(rideId, patch) {

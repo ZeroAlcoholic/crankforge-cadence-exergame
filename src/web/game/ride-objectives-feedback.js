@@ -6,6 +6,7 @@
 import { hashString } from './ride-events.js';
 import { raceSec } from './ride-pace-feedback.js';
 import { drawObjectives, judgeObjectives, OBJECTIVE_POINTS, ALL_CLEAR_POINTS } from './ride-objectives.js';
+import { playFeedback } from './feedback-catalog.js';
 
 export function startObjectives(game) {
   const stage = game.currentStage;
@@ -58,9 +59,10 @@ function settle(game, changed) {
   for (const o of changed) {
     if (o.state === 'done') {
       game.score += OBJECTIVE_POINTS;
-      game.haptics.pulse('pickup_collect');
+      playFeedback(game, 'objective_done');
       game.ui.showToast(`🎯 挑戰達成：${o.label} +${OBJECTIVE_POINTS}`);
     } else {
+      playFeedback(game, 'objective_failed');
       game.ui.showToast(`🎯 挑戰失敗：${o.label}`);
     }
   }

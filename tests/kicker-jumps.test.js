@@ -6,7 +6,7 @@ import { ParkourEngine } from '../src/web/game/parkour-physics.js';
 import { CRUISE_WORLD_SPEED, targetWorldSpeed } from '../src/web/game/effort-model.js';
 import { blockedIntervals } from '../src/web/game/ride-events.js';
 import {
-  planKickers, kickerTier, KickerRun, KICKER_RAMP_M, KICKER_LIP_Y, KICKER_SPACING_M,
+  planKickers, kickerTier, KickerRun, KICKER_RAMP_M, KICKER_LIP_Y, KICKER_SPACING_M, hoopLeadM,
 } from '../src/web/game/kicker-jumps.js';
 import { makeHeadlessGame, rideStage, RIDERS } from './support/headless-race.js';
 
@@ -68,21 +68,26 @@ function rideOver(effortU, { worldSpeed = targetWorldSpeed(effortU), rewindAt = 
   let peak = 0;
   const events = [];
   let rampSeen = 0;
+  let yAtHoop = null;
+  const heightAt = new Map(); // lap distance (0.5 m bins) -> car height, for counterexamples
   for (let i = 0; i < 60 * 6; i++) {
     const prev = d;
     const res = pk.step({ distanceM: d, worldSpeedMs: worldSpeed, dt: DT });
     d = res.distanceM + worldSpeed * DT * res.timeScale;
     if (rewindAt !== null && prev < rewindAt && d >= rewindAt) d = 60; // teleport back
-    events.push(...run.step({ prevLapM: prev, lapM: d, lapLen, effortU, dt: DT, parkour: pk }));
+    const ev = run.step({ prevLapM: prev, lapM: d, lapLen, effortU, dt: DT, worldSpeedMs: worldSpeed, parkour: pk });
+    if (ev.some((e) => e.type === 'kicker_hoop')) yAtHoop = pk.yOffset;
+    events.push(...ev);
+    heightAt.set(Math.round(d * 2) / 2, pk.yOffset);
     if (d > 192 && d < 200 && !pk.airborne) rampSeen = Math.max(rampSeen, pk.yOffset);
     peak = Math.max(peak, pk.yOffset);
   }
-  return { events, peak, rampSeen, endY: pk.yOffset, airborne: pk.airborne };
+  return { events, peak, rampSeen, endY: pk.yOffset, airborne: pk.airborne, yAtHoop, heightAt };
 }
 
 test('crossing a lip launches, the car lands back on the road and the landing pays the launch tier', () => {
   const big = rideOver(1.3);
-  assert.deepEqual(big.events.map((e) => `${e.type}:${e.tier}`), ['kicker_launch:big', 'kicker_land:big']);
+  assert.deepEqual(big.events.map((e) => `${e.type}:${e.tier}`), ['kicker_launch:big', 'kicker_hoop:big', 'kicker_land:big']);
   assert.ok(big.peak > KICKER_LIP_Y + 2.5, `big peak ${big.peak}`);
   assert.ok(big.rampSeen > KICKER_LIP_Y * 0.7, 'car climbs the ramp before the lip');
   assert.equal(big.endY, 0);
@@ -101,20 +106,20 @@ test('speed does not buy a higher tier: boost, draft or FEVER speed with easy ef
 test('one jittery packet over the AIR effort does not buy a jump; the run-up average decides', () => {
   const run = new KickerRun([{ id: 'k0', lipM: 200 }]);
   const pk = new ParkourEngine([]);
-  for (let i = 0; i < 120; i++) run.step({ prevLapM: 100, lapM: 100, lapLen: 1000, effortU: 0.85, dt: DT, parkour: pk });
-  const ev = run.step({ prevLapM: 199, lapM: 201, lapLen: 1000, effortU: 1.3, dt: DT, parkour: pk });
+  for (let i = 0; i < 120; i++) run.step({ prevLapM: 100, lapM: 100, lapLen: 1000, effortU: 0.85, dt: DT, worldSpeedMs: 20, parkour: pk });
+  const ev = run.step({ prevLapM: 199, lapM: 201, lapLen: 1000, effortU: 1.3, dt: DT, worldSpeedMs: 20, parkour: pk });
   assert.equal(ev[0].tier, 'hop');
   // Held effort does count: a sustained push reaches BIG within a second or two.
   const run2 = new KickerRun([{ id: 'k0', lipM: 200 }]);
-  for (let i = 0; i < 120; i++) run2.step({ prevLapM: 100, lapM: 100, lapLen: 1000, effortU: 1.3, dt: DT, parkour: pk });
+  for (let i = 0; i < 120; i++) run2.step({ prevLapM: 100, lapM: 100, lapLen: 1000, effortU: 1.3, dt: DT, worldSpeedMs: 20, parkour: pk });
   const pk2 = new ParkourEngine([]);
-  assert.equal(run2.step({ prevLapM: 199, lapM: 201, lapLen: 1000, effortU: 1.3, dt: DT, parkour: pk2 })[0].tier, 'big');
+  assert.equal(run2.step({ prevLapM: 199, lapM: 201, lapLen: 1000, effortU: 1.3, dt: DT, worldSpeedMs: 20, parkour: pk2 })[0].tier, 'big');
 });
 
 test('a lip just past the lap line launches when the lap wraps', () => {
   const run = new KickerRun([{ id: 'k0', lipM: 3 }]);
   const pk = new ParkourEngine([]);
-  const ev = run.step({ prevLapM: 998, lapM: 4, lapLen: 1000, effortU: 1.0, dt: DT, parkour: pk });
+  const ev = run.step({ prevLapM: 998, lapM: 4, lapLen: 1000, effortU: 1.0, dt: DT, worldSpeedMs: 20, parkour: pk });
   assert.deepEqual(ev.map((e) => e.type), ['kicker_launch']);
   assert.equal(pk.airborne, true);
 });
@@ -122,7 +127,7 @@ test('a lip just past the lap line launches when the lap wraps', () => {
 test('a rewind or teleport over a lip does not launch', () => {
   const run = new KickerRun([{ id: 'k0', lipM: 200 }]);
   const pk = new ParkourEngine([]);
-  const ev = run.step({ prevLapM: 260, lapM: 120, lapLen: 1000, effortU: 1.5, dt: DT, parkour: pk });
+  const ev = run.step({ prevLapM: 260, lapM: 120, lapLen: 1000, effortU: 1.5, dt: DT, worldSpeedMs: 20, parkour: pk });
   assert.deepEqual(ev, []);
   assert.equal(pk.airborne, false);
 });
@@ -133,7 +138,7 @@ test('kickers never flatten a gap ramp the parkour engine is lifting the car on'
   pk.step({ distanceM: 295, worldSpeedMs: 20, dt: DT });
   const lifted = pk.yOffset;
   assert.ok(lifted > 1.5);
-  run.step({ prevLapM: 294, lapM: 295, lapLen: 1000, effortU: 1.0, dt: DT, parkour: pk });
+  run.step({ prevLapM: 294, lapM: 295, lapLen: 1000, effortU: 1.0, dt: DT, worldSpeedMs: 20, parkour: pk });
   assert.equal(pk.yOffset, lifted);
 });
 
@@ -150,4 +155,38 @@ test('real race loop: a rider at 85 % of baseline never earns a flying jump, on 
     assert.deepEqual(flies, [], `${stage.id}: ${flies.join(' | ')}`);
     assert.equal(res.toasts.filter((m) => m.includes('小跳一下')).length, 1, `${stage.id}: hop hint once`);
   }
+});
+
+// The gold hoop hangs at the big jump's peak for the rider's own speed. It used to be placed
+// for a fixed 23 m/s, so on a slow stage the car was already falling when it reached it.
+test('the hoop is passed at the peak of a big jump at any speed, and only a big jump takes it', () => {
+  for (const speed of [14, 18, 23, 28]) {
+    const r = rideOver(1.3, { worldSpeed: speed });
+    assert.ok(r.yAtHoop !== null, `${speed} m/s: hoop not taken`);
+    assert.ok(r.peak - r.yAtHoop < 0.15, `${speed} m/s: car ${r.yAtHoop.toFixed(2)} m at the hoop, peak ${r.peak.toFixed(2)} m`);
+  }
+  for (const effort of [0.6, 1.0]) {
+    assert.ok(!rideOver(effort).events.some((e) => e.type === 'kicker_hoop'), `effort ${effort} must not take the hoop`);
+  }
+  // Counterexample: the old fixed placement at a slow speed meets the car well below its peak.
+  const slow = rideOver(1.3, { worldSpeed: 14 });
+  const oldHoopM = 200 + hoopLeadM(23);
+  const yOld = slow.heightAt.get(Math.round(oldHoopM * 2) / 2);
+  assert.ok(slow.peak - yOld > 0.5, `old placement only ${(slow.peak - yOld).toFixed(2)} m below the peak`);
+});
+
+test('the next kicker reports where its hoop hangs for the current speed', () => {
+  const run = new KickerRun([{ id: 'k0', lipM: 200 }]);
+  const pk = new ParkourEngine([], { baseWorldSpeedMs: CRUISE_WORLD_SPEED });
+  run.step({ prevLapM: 100, lapM: 100.3, lapLen: 1000, effortU: 1.3, dt: DT, worldSpeedMs: 16, parkour: pk });
+  assert.equal(run.ahead(100.3, 1000).hoopM, 200 + hoopLeadM(16));
+  assert.throws(() => hoopLeadM(NaN));
+});
+
+test('a stop or a rewind (speed 0) does not pull the next hoop back onto the lip', () => {
+  const run = new KickerRun([{ id: 'k0', lipM: 200 }]);
+  const pk = new ParkourEngine([], { baseWorldSpeedMs: CRUISE_WORLD_SPEED });
+  run.step({ prevLapM: 100, lapM: 100.3, lapLen: 1000, effortU: 1.3, dt: DT, worldSpeedMs: 20, parkour: pk });
+  run.step({ prevLapM: 100.3, lapM: 100.3, lapLen: 1000, effortU: 0, dt: DT, worldSpeedMs: 0, parkour: pk });
+  assert.equal(run.ahead(100.3, 1000).hoopM, 200 + hoopLeadM(20));
 });

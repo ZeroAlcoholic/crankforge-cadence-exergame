@@ -104,7 +104,9 @@ export const RIDERS = {
   attentive: () => (t, c) => {
     if (c.rehit) return c.base * 1.3;
     let r = (c.base * (c.seg.targetBand[0] + c.seg.targetBand[1])) / 2;
-    if (c.tel && c.tel.distAheadM < 175 && !c.tel.isReady) r = Math.max(r, c.base * 1.2);
+    // An attentive rider reads the readiness bar, not only its colour: cadence takes about
+    // two seconds to become speed, so they push while the margin is thin, before it turns red.
+    if (c.tel && c.tel.distAheadM < 175 && c.tel.readyRatio < 1.06) r = Math.max(r, c.base * 1.2);
     if (c.pickup) r = Math.max(r, c.base * (PICKUP_KINDS[c.pickup.kind].effort + 0.04));
     if (c.chase && c.chase.state === 'active') r = Math.max(r, c.base * 1.05);
     return r;

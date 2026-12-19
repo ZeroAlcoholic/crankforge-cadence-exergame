@@ -152,6 +152,18 @@
     }
     .combo-pill { margin-left: 4px; font-size: 0.6em; color: #fde047; font-weight: 900; display: inline-block; transition: transform 0.2s; }
     .combo-pill.flash { transform: scale(1.6); text-shadow: 0 0 10px #facc15; }
+    /* Active power-ups: the chip's fill drains with the time left. */
+    .power-row { display: flex; gap: 4px; justify-content: flex-end; margin: 2px 0; }
+    .power-row:empty { display: none; }
+    .power-chip {
+      font-size: 11px; font-weight: 900; padding: 1px 7px; border-radius: 999px; color: #0f172a;
+      background: linear-gradient(90deg, var(--c) var(--p), rgba(255,255,255,0.25) var(--p));
+    }
+    .best-gap:empty { display: none; }
+    .top-rides { margin: 6px 0 2px; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+    .top-rides:empty { display: none; }
+    .top-rides li.me { color: #fde047; font-weight: 900; }
+    .best-gap.ahead { color: var(--green); }
     /* Warm-up: one compact panel at the top so the road and car stay in view. */
     #warmPanel {
       position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 12;
@@ -577,6 +589,8 @@
       <div class="rank-card">
         <div class="rank-val"><span id="hudRank">#6</span><span class="fever-tier" id="hudFeverTier">1×</span><span class="combo-pill" id="hudCombo"></span></div>
         <div class="rank-sub" id="hudAhead">前方 68m</div>
+        <div class="power-row" id="hudPowers"></div>
+        <div class="rank-sub best-gap" id="hudBestGap"></div>
         <div class="ghost-line" id="hudGhost"></div>
         <div class="rank-sub" id="hudGoals"></div>
         <div class="fever-bar"><div class="fever-fill" id="hudFeverFill"></div></div>
@@ -690,13 +704,14 @@
         <div style="text-align:left">
           <div style="font-size:20px;font-weight:900" id="sumHeadline">🏁 完賽！第 1 名</div>
           <div style="font-size:12px;color:var(--muted)" id="sumSubline">Stage 1</div>
-          <span class="pb-pill" id="sumPb">🎉 刷新個人最高分 PB！</span>
+          <span class="pb-pill" id="sumPb">🎉 本關新最高分！</span>
           <div class="session-line" id="sumSession"></div>
           <div class="pace-line" id="sumPace"></div>
           <div class="pace-line" id="sumGoals"></div>
           <div class="haul-line" id="sumHaul"></div>
         </div>
       </div>
+      <ol class="top-rides" id="sumTop"></ol>
 
       <div class="summary-grid">
         <div class="s-box"><div class="k">總得分</div><div class="v" id="sumScore">0</div></div>
@@ -738,7 +753,7 @@
     import { AUTO_CONTINUE_SEC } from './game/ride-session.js';
     import { PAINTS } from './game/collectibles.js';
     import { medalTable, medalInfo } from './game/medal-pace.js';
-    import { courseVersion } from './game/stage-records.js';
+    import { courseVersion, currentBestScore } from './game/stage-records.js';
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
     import { setupFullscreen } from './ui/fullscreen.js';
 
@@ -755,7 +770,8 @@
       let best;
       if (current) {
         const medal = medalInfo(current.bestMedal);
-        best = `🏆 最佳 ${formatRaceTime(current.bestSec)}${medal ? ` ${medal.icon}` : ''} · ${current.bestGrade} · ${current.bestScore.toLocaleString()} PTS（通關 ${current.clears} 次）`;
+        const bestPts = currentBestScore(current, courseVersion(s));
+        best = `🏆 最佳 ${formatRaceTime(current.bestSec)}${medal ? ` ${medal.icon}` : ''} · ${current.bestGrade} · ${bestPts > 0 ? `最高 ${bestPts.toLocaleString()} PTS` : '計分改版，最高分重新計算'}（通關 ${current.clears} 次）`;
       } else if (rec) {
         best = '🆕 賽道已改版，舊紀錄不列入 — 來刷新第一筆！';
       } else {
@@ -801,6 +817,7 @@
     const CUE_HOLD_MS = 4000;
     let cueText = '';
     let cueShownAt = 0;
+    let lastPowerHtml = '';
     function updateRideEventBar(h) {
       const wrap = $('evWrap');
       const obstacleBarUp = h.parkourTelegraph && h.parkourState === 'running';
@@ -808,6 +825,10 @@
       const c = h.chase;
       $('hudCombo').textContent = h.combo >= 2 ? `🔗${h.combo}${h.comboFlash ? ` ×${h.comboMult.toFixed(1)}` : ''}` : '';
       $('hudCombo').classList.toggle('flash', h.comboFlash);
+      const powerHtml = (h.powerUps || []).map((pw) =>
+        `<span class="power-chip" style="--c:${pw.kind === 'shield' ? '#67e8f9' : '#fbbf24'};--p:${Math.round(pw.ratio * 100)}%">${pw.icon} ${Math.ceil(pw.remainingSec)}s</span>`
+      ).join('');
+      if (powerHtml !== lastPowerHtml) { $('hudPowers').innerHTML = powerHtml; lastPowerHtml = powerHtml; }
       let chaseHeat = 0;
       if (!obstacleBarUp && c) {
         wrap.className = 'parkour-bar-wrap ev-bar show chase';
@@ -869,7 +890,7 @@
         $('titleProfile').innerHTML =
           `<span>累計 ${(profile.totalKm || 0).toFixed(1)} km</span>` +
           `<span>基準 ${profile.rpmBase || 74} RPM</span>` +
-          `<span>最高 ${(profile.bestScore || 0).toLocaleString()} PTS</span>` +
+
           `<span>⭐ ${profile.challengeStars || 0} · 🏅 ${profile.medals || 0} · 🚩 ${profile.flags || 0} · 🎨 ${(profile.paintsUnlocked || ['crimson']).length}/${PAINTS.length}</span>`;
 
         const grid = $('stageGrid');
@@ -966,6 +987,12 @@
         } else {
           gEl2.textContent = '';
         }
+        const bg = $('hudBestGap');
+        if (h.bestGap === null || h.bestGap === undefined) bg.textContent = '';
+        else {
+          bg.classList.toggle('ahead', h.bestGap > 0);
+          bg.textContent = h.bestGap > 0 ? `🏆 超越本關最高 +${h.bestGap.toLocaleString()}` : `🏆 本關最高 ${h.bestScore.toLocaleString()}｜還差 ${(-h.bestGap).toLocaleString()}`;
+        }
         $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
 
         const gEl = $('hudGrade');
@@ -1035,7 +1062,14 @@
         $('sumGrade').textContent = sum.grade;
         $('sumHeadline').textContent = `🏁 完賽！第 ${sum.rank} / ${sum.totalRacers} 名`;
         $('sumSubline').textContent = `${sum.stageName} · 下次訓練基準 ${sum.nextRpmBase} RPM`;
-        $('sumPb').classList.toggle('show', sum.isNewPb);
+        const srPb = sum.stageResult;
+        $('sumPb').classList.toggle('show', Boolean(srPb?.newBestScore));
+        if (srPb?.newBestScore) $('sumPb').textContent = `🎉 本關新最高分！多了 ${(srPb.record.bestScore - srPb.previousBestScore).toLocaleString()} 分`;
+        $('sumTop').innerHTML = (sum.topRides || []).length
+          ? `<li>🏆 本關前 ${sum.topRides.length} 名</li>` + sum.topRides.map((r, i) =>
+              `<li class="${r.id === sum.rideId ? 'me' : ''}">${i + 1}. ${r.score.toLocaleString()}${r.sec !== null ? ` · ${formatRaceTime(r.sec)}` : ''}${r.id === sum.rideId ? ' ← 這次' : ''}</li>`
+            ).join('')
+          : '';
         $('sumScore').textContent = sum.score.toLocaleString();
         $('sumSpeed').textContent = `${sum.maxSpeedKmh.toFixed(0)} / ${sum.overtakes}`;
         $('sumGates').textContent = `${sum.gatesCleared} 道`;
@@ -1066,7 +1100,7 @@
           : '';
         const hl = sum.haul;
         $('sumHaul').textContent = hl
-          ? `🚩 ${hl.flags} · 🏅 ${hl.medals} · 🎨 ${hl.paints}` +
+          ? `🛡️ ${hl.flags} · ⭐ ${hl.medals} · 🚀 ${hl.paints} · 💫 金環 ${hl.hoops}` +
             (hl.chasesTotal ? ` · 甩開追兵 ${hl.chasesEscaped}/${hl.chasesTotal}` : '') +
             ` · 最高連擊 ${sum.maxCombo}`
           : '';

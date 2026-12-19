@@ -5,7 +5,8 @@
  */
 import { GhostRecorder, GhostPlayback } from './ghost-pace.js';
 import { medalTable, medalFor, MEDALS } from './medal-pace.js';
-import { courseVersion } from './stage-records.js';
+import { courseVersion, SCORING_VERSION } from './stage-records.js';
+import { playFeedback } from './feedback-catalog.js';
 
 /** The ghost to race: the rider's own best on this course, else the gold medal pace. */
 export function pickGhost(stage, record) {
@@ -35,15 +36,18 @@ export function nextMedalGap(sec, table) {
   return { id: target.id, label: target.label, sec: sec - table[target.id] };
 }
 
-/** Record moments are felt, not only read: a new best time buzzes and is announced. */
+/** Record moments are felt, not only read: a new best time or score buzzes and is announced. */
 export function announcePace(game, saved) {
   const sr = saved.stageResult;
+  if (sr?.newBestScore === true && sr?.newBestTime !== true) {
+    playFeedback(game, 'score_record');
+    game.ui.showToast(`🏆 本關新最高分 ${sr.record.bestScore.toLocaleString()}（多了 ${(sr.record.bestScore - sr.previousBestScore).toLocaleString()}）`);
+  }
   if (sr?.newBestTime === true) {
-    game.haptics.pulse('record_break');
-    game.audio.playFeverTrigger();
+    playFeedback(game, 'record_break');
     game.ui.showToast(`🏆 新紀錄！${game.currentStage.name} 快了 ${(sr.previousBestSec - sr.record.bestSec).toFixed(1)} 秒`);
   } else if (typeof saved.medal === 'string') {
-    game.haptics.pulse('sprint_done');
+    playFeedback(game, 'medal');
   }
 }
 
@@ -78,6 +82,7 @@ export function finishPaceFields(game) {
   const sec = raceSec(game);
   return {
     courseVersion: courseVersion(game.currentStage),
+    scoreVersion: SCORING_VERSION,
     sec,
     medal: medalFor(sec, game.medals),
     ghost: game.ghostRec ? game.ghostRec.finish(game.elapsedSec, game.totalDistanceM) : null,

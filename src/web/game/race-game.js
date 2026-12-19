@@ -22,9 +22,13 @@ import { rehitTriggerDistances, computeRideGrade, REHIT_DURATION_SEC, GATE_CUE_M
 import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
-import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand } from './ride-events-feedback.js';
+import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand, chaseView } from './ride-events-feedback.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
+import { playFeedback, feedbackForEvent } from './feedback-catalog.js';
+import { boostMultiplier, speedOnArrival } from './boost-speed.js';
+import { startPowerUps, stepPowerUps, absorbFailWithShield, powerUpsHud, powerUpsView } from './power-up-feedback.js';
+import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
 import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
@@ -421,6 +425,8 @@ export class GrandTourGame {
       activeCollapse: null, state: 'running', failReason: null,
     };
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
+    startPowerUps(this);
+    startScoreRecord(this);
     startRideEvents(this);
     startKickers(this);
     startPace(this);
@@ -507,8 +513,7 @@ export class GrandTourGame {
       }
     }
     this.score += 1000 * this.feverTier;
-    this.audio.playFeverTrigger();
-    this.renderer.spawnBurstAtPlayer(30);
+    playFeedback(this, 'final_lap');
     this.ui.showToast(`🏁 進入最後決戰圈（第 ${this.lap}/${this.currentStage.laps} 圈）！對手全力提速！`);
   }
 
@@ -517,9 +522,7 @@ export class GrandTourGame {
     this.rehitRemainSec = REHIT_DURATION_SEC;
     this.rehitOvercharge = false;
     this.pipeline.startSprintAudit();
-    this.audio.playSprintWarning();
-    this.haptics.pulse('sprint_start');
-    this.renderer.triggerShake(0.45);
+    playFeedback(this, 'sprint_start');
     this.ui.showToast('🔥 REHIT 20 秒全力衝刺啟動！拉高轉速突破 120% 基準！');
   }
 
@@ -532,12 +535,10 @@ export class GrandTourGame {
     const targetSprintRpm = (this.profile.rpmBase || 74) * 1.2;
     const achieved = rawAvg >= targetSprintRpm;
     if (achieved) this.rehitAchieved++;
-    this.haptics.pulse(achieved ? 'sprint_done' : 'sprint_missed');
+    playFeedback(this, achieved ? 'sprint_done' : 'sprint_missed');
     const bonus = achieved ? 2000 : 800;
     this.score += bonus * this.feverTier;
     this.boostTimer = Math.max(this.boostTimer, 3.0);
-    this.audio.playFeverTrigger();
-    this.renderer.spawnBurstAtPlayer(36);
     this.ui.showToast(
       achieved
         ? `🏆 REHIT 達標！20s 均轉 ${rawAvg.toFixed(1)} RPM (+${bonus * this.feverTier})`
@@ -579,9 +580,7 @@ export class GrandTourGame {
           const pts = 1400 * this.feverTier;
           this.score += pts;
           this.boostTimer = Math.max(this.boostTimer, 2.5);
-          this.audio.playFeverTrigger();
-          this.renderer.triggerShake(0.45);
-          this.renderer.spawnBurstAtPlayer(28);
+          playFeedback(this, 'kom');
           this.ui.showToast(`🏔️ KOM 攻頂成功 +${pts}！`);
         }
       }
@@ -596,7 +595,7 @@ export class GrandTourGame {
       if (effectiveRpm >= (this.profile.rpmBase || 74) * 1.32 && !this.rehitOvercharge) {
         this.rehitOvercharge = true;
         this.score += 1200;
-        this.renderer.spawnBurstAtPlayer(24);
+        playFeedback(this, 'overcharge');
         this.ui.showToast('⚡ 200% OVERCHARGE 觸發！火力全開 +1200！');
       }
       if (this.rehitRemainSec <= 0) this._finishRehitSprint();
@@ -616,8 +615,7 @@ export class GrandTourGame {
         if (this.feverTier < 4) {
           this.feverTier++;
           this.feverCharge = 0;
-          this.audio.playFeverTrigger();
-          this.renderer.spawnBurstAtPlayer(20);
+          playFeedback(this, 'fever_up');
           this.ui.showToast(`🔥 FEVER ${this.feverTier}× 達成！`);
         } else {
           this.feverCharge = 1.0;
@@ -629,6 +627,8 @@ export class GrandTourGame {
         this.feverTier--;
         this.feverCharge = 0.25;
         this.outOfBandSec = 0;
+        playFeedback(this, 'fever_down');
+        this.ui.showToast(`📉 離開目標踏頻太久，FEVER 降到 ${this.feverTier}×`);
       }
     }
 
@@ -645,9 +645,7 @@ export class GrandTourGame {
       if (this.nitroGauge >= 1) {
         this.nitroGauge = 0;
         this.nitroTimer = 6.0;
-        this.audio.playFeverTrigger();
-        this.renderer.triggerShake(0.45);
-        this.renderer.spawnBurstAtPlayer(30);
+        playFeedback(this, 'nitro');
         this.ui.showToast('🚀 NITRO OVERDRIVE 啟動（6 秒極速爆發）！');
       }
     }
@@ -684,9 +682,7 @@ export class GrandTourGame {
         const pts = (r.isBoss ? 1200 : 400) * this.feverTier;
         this.score += pts;
         this.boostTimer = Math.max(this.boostTimer, 1.4);
-        this.renderer.triggerShake(0.42);
-        this.renderer.spawnBurstAtPlayer(24);
-        this.audio.playBarrierSmash();
+        playFeedback(this, r.isBoss ? 'overtake_boss' : 'overtake');
         this.ui.showToast(`💨 破風超車！超越 ${r.name} (+${pts})`);
       } else if (r.passed && this.totalDistanceM < r.distanceM - 4.0) {
         r.passed = false;
@@ -701,9 +697,7 @@ export class GrandTourGame {
         this.boostTimer = Math.max(this.boostTimer, 3.2);
         const pts = 800 * this.feverTier;
         this.score += pts;
-        this.audio.playFeverTrigger();
-        this.renderer.triggerShake(0.45);
-        this.renderer.spawnBurstAtPlayer(28);
+        playFeedback(this, 'slingshot');
         this.ui.showToast(`⚡ 尾流彈射 SLINGSHOT 爆發！+${pts}`);
       }
     } else {
@@ -726,7 +720,7 @@ export class GrandTourGame {
     this.watts = phys.watts;
 
     // Boosts scale effort speed instead of adding a flat bonus, so they reward pedalling.
-    const boostMult = 1 + (this.boostTimer > 0 ? 0.14 : 0) + (this.nitroTimer > 0 ? 0.12 : 0);
+    const boostMult = boostMultiplier(this.boostTimer, this.nitroTimer);
     if (this.parkour.state === 'running') {
       this.worldSpeedMs = phys.worldSpeedMs * boostMult;
     }
@@ -750,12 +744,13 @@ export class GrandTourGame {
     stepRideEvents(this, dt, roadFrame.grade);
     stepPace(this);
     stepObjectives(this);
-    this.parkourTelegraph = this.parkour.getTelegraph(this.totalDistanceM, this.worldSpeedMs, roadFrame.grade);
+    this.parkourTelegraph = this.parkour.getTelegraph(this.totalDistanceM, this.worldSpeedMs, roadFrame.grade,
+      (aheadM) => speedOnArrival(this.worldSpeedMs, aheadM, this.boostTimer, this.nitroTimer));
 
     // Tactile Audio Cue: crisp chime the instant rider hits target speed for an upcoming hazard!
     const readyNow = Boolean(this.parkourTelegraph?.isReady);
     if (readyNow && !this._wasTelegraphReady) {
-      this.audio.playPrismCollect(this.parkourTelegraph.isHighReady ? 4 : 2, true);
+      playFeedback(this, 'telegraph_ready');
     }
     this._wasTelegraphReady = readyNow;
 
@@ -768,37 +763,30 @@ export class GrandTourGame {
     }
 
     for (const ev of pkRes.events) {
-      this.haptics.pulse(ev.type);
-      if (ev.type === 'fail') noteCombo(this, false);
+      feedbackForEvent(this, ev.type);
+      const shielded = ev.type === 'fail' && absorbFailWithShield(this);
+      if (ev.type === 'fail' && !shielded) noteCombo(this, false);
       else if (/_clear$|_smash$|_escape$/.test(ev.type)) noteCombo(this, true);
       if (ev.type === 'jump_launch') {
-        this.audio.playFeverTrigger();
         this.ui.showToast(ev.willClear ? '🚀 起飛速度達標！騰空飛躍！' : '⚠️ 起飛速度偏低！');
       } else if (ev.type === 'gap_high_clear') {
         this.parkourClears++;
         const pts = 1500 * this.feverTier;
         this.score += pts;
         this.boostTimer = Math.max(this.boostTimer, 2.6);
-        this.renderer.triggerShake(0.42);
-        this.renderer.spawnBurstAtPlayer(30);
-        this.audio.playFeverTrigger();
         this.ui.showToast(`🌟 飛上高空木橋捷徑！跳過泥沼 +${pts}`);
       } else if (ev.type === 'gap_clear') {
         this.parkourClears++;
         const pts = 900 * this.feverTier;
         this.score += pts;
         this.boostTimer = Math.max(this.boostTimer, 1.8);
-        this.renderer.triggerShake(0.38);
-        this.renderer.spawnBurstAtPlayer(24);
         this.ui.showToast(`✅ 完美飛躍斷橋！+${pts}`);
       } else if (ev.type === 'barrier_smash') {
         this.parkourClears++;
         const pts = 800 * this.feverTier;
         this.score += pts;
         this.boostTimer = Math.max(this.boostTimer, 1.6);
-        this.renderer.triggerShake(0.65);
         this.renderer.spawnBarrierSmash(ev.hazard.style);
-        this.audio.playBarrierSmash();
         this.ui.showToast(`💥 動能撞碎【${ev.hazard.name}】！+${pts}`);
       } else if (ev.type === 'mud_clear') {
         this.parkourClears++;
@@ -810,20 +798,18 @@ export class GrandTourGame {
         const pts = 2000 * this.feverTier;
         this.score += pts;
         this.boostTimer = Math.max(this.boostTimer, 3.0);
-        this.renderer.spawnBurstAtPlayer(36);
-        this.audio.playFeverTrigger();
         this.ui.showToast(`🏆 逃出生天！突破【${ev.hazard.name}】+${pts}`);
       } else if (ev.type === 'fail') {
         this.parkourFails++;
-        this.feverTier = Math.max(1, this.feverTier - 1);
-        this.renderer.triggerShake(0.8);
+        if (!shielded) this.feverTier = Math.max(1, this.feverTier - 1);
         const msgMap = {
           fell_in_gap: '💥 速度不足墜入斷崖！⏪ 1.5 秒自動倒帶重衝...',
           barrier_crash: '💥 速度不足撞上路障彈回！⏪ 倒帶助跑重衝...',
           stuck_in_mud: '🟤 徹底陷死在泥沼中！⏪ 倒帶助跑衝刺脫困...',
           caught_by_collapse: '⚠️ 被崩塌追上墜落！⏪ 倒帶回逃生起點重衝...',
         };
-        this.ui.showToast(msgMap[ev.reason] || '⚠️ 機關挑戰失敗，自動倒帶重試...');
+        // A shielded fail already said what was kept; one toast replaces the other.
+        if (!shielded) this.ui.showToast(msgMap[ev.reason] || '⚠️ 機關挑戰失敗，自動倒帶重試...');
       } else if (ev.type === 'rewind_done') {
         this.ui.showToast('🔥 已回到助跑檢查點！全力踩踏再衝一次！');
       }
@@ -838,9 +824,7 @@ export class GrandTourGame {
         this.boostTimer = Math.max(this.boostTimer, 2.4);
         const pts = 250 * this.feverTier;
         this.score += pts;
-        this.renderer.triggerShake(0.38);
-        this.renderer.spawnBurstAtPlayer(20);
-        this.audio.playFeverTrigger();
+        playFeedback(this, 'boost_pad');
         this.ui.showToast(`⚡ 渦輪加速帶！+${pts}`);
       }
     }
@@ -869,14 +853,12 @@ export class GrandTourGame {
             this.boostTimer = Math.max(this.boostTimer, 2.4);
             const pts = 900 * this.feverTier;
             this.score += pts;
-            this.audio.playFeverTrigger();
-            this.haptics.pulse('gate_perfect');
+            playFeedback(this, 'gate_perfect');
             noteCombo(this, true);
-            this.renderer.triggerShake(0.4);
-            this.renderer.spawnBurstAtPlayer(26);
             this.ui.showToast(`🎯 PERFECT 踏頻門！FEVER 升至 ${this.feverTier}× (+${pts})`);
           } else {
             noteCombo(this, false);
+            playFeedback(this, 'gate_miss');
             this.ui.showToast('⚠️ 錯過節奏門區間，穩住目標踏頻再戰下一道！');
           }
         }
@@ -910,6 +892,8 @@ export class GrandTourGame {
       });
     }
 
+    stepPowerUps(this, dt);
+    stepScoreRecord(this);
     const completedLaps = Math.floor(this.totalDistanceM / this.course.totalLength);
     if (completedLaps >= this.currentStage.laps) {
       this._finishRace();
@@ -987,6 +971,13 @@ export class GrandTourGame {
     }
     this.profile = { ...saved.profile, rpmBase: sessionBase };
     announcePace(this, saved);
+    let topRides = [];
+    try {
+      topRides = await this.store.topRides(this.stageId, pace.courseVersion);
+    } catch (err) {
+      console.error('[records] leaderboard unavailable:', err);
+    }
+    if (navAtFinish !== this._navGen) return; // left during the leaderboard read
     const unlock = getUnlockMilestone(this.profile.totalKm);
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
@@ -998,6 +989,8 @@ export class GrandTourGame {
       grade,
       isNewPb: saved.isNewPb,
       stageResult: saved.stageResult ?? null,
+      topRides,
+      rideId: saved.rideId,
       medal: pace.medal,
       objectives,
       simulated,
@@ -1103,6 +1096,9 @@ export class GrandTourGame {
       activeCollapse: this.parkourOut.activeCollapse,
       ridePickups: this.phase === 'playing' ? this.rideEvents?.pickups : null,
       kickerAhead: this.phase === 'playing' ? this.kickerAhead : null,
+      kickerFlight: this.phase === 'playing' ? this.kickerFlight : null,
+      powerUps: this.phase === 'playing' ? powerUpsView(this) : null,
+      chase: this.phase === 'playing' ? chaseView(this) : null,
       ghostDistanceM: ghostDistance(this),
       ghostKind: this.ghost?.kind,
       drafting: this.drafting,
@@ -1161,6 +1157,8 @@ export class GrandTourGame {
       fps: this.fps,
       sessionSec: this.session.activeSec,
       ...rideEventsHud(this),
+      ...powerUpsHud(this),
+      ...scoreRecordHud(this),
       ...paceHud(this),
       ...objectivesHud(this),
     });

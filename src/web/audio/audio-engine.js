@@ -9,6 +9,7 @@
  */
 
 import * as Tone from 'tone';
+import { cueSteps } from './sfx-cues.js';
 
 const PENTATONIC = ['D4', 'F4', 'G4', 'A4', 'C5', 'D5', 'F5', 'A5'];
 const BASS_SEQ = [
@@ -37,7 +38,9 @@ export class AudioEngine {
       sfx: 0,
       pad: 0,
       kick: 0,
+      whoosh: 0,
     };
+    this._rumbleLevel = 0;
     this._lastPluckWall = 0;
     this._lastPrismWall = 0;
     this._lastStepAudioTime = 0;
@@ -136,6 +139,20 @@ export class AudioEngine {
       volume: -14,
     }).connect(this.reverb);
 
+    // SFX whoosh: its own noise voice, so cues never steal the music's hi-hat.
+    this.whooshFilter = new Tone.Filter({ type: 'bandpass', frequency: 1800, Q: 0.8 }).connect(this.masterFilter);
+    this.whoosh = new Tone.NoiseSynth({
+      noise: { type: 'pink' },
+      envelope: { attack: 0.02, decay: 0.2, sustain: 0.1, release: 0.15 },
+      volume: -12,
+    }).connect(this.whooshFilter);
+
+    // Chase rumble: a low noise bed whose level follows how close the pursuer is.
+    this.rumbleGain = new Tone.Gain(0).connect(this.masterFilter);
+    this.rumbleFilter = new Tone.Filter({ type: 'lowpass', frequency: 180 }).connect(this.rumbleGain);
+    this.rumble = new Tone.Noise('brown').connect(this.rumbleFilter);
+    this.rumble.start();
+
     const transport = Tone.getTransport();
     transport.bpm.value = this.targetBpm;
 
@@ -183,7 +200,11 @@ export class AudioEngine {
   }
 
   stop() {
-    if (!this.initialized || !this.running) return;
+    if (!this.initialized) return;
+    // Pause, finish and title all stop here: a chase rumble must not outlive the ride.
+    this._rumbleLevel = 0;
+    this.rumbleGain.gain.rampTo(0, 0.2);
+    if (!this.running) return;
     Tone.getTransport().stop();
     this.running = false;
   }
@@ -245,6 +266,30 @@ export class AudioEngine {
     const idx = Math.min(PENTATONIC.length - 1, Math.max(0, comboTier + (isGold ? 3 : 1)));
     const t = this._safeTime('sfx', now + 0.008);
     this.sfxSynth.triggerAttackRelease(PENTATONIC[idx], '16n', t, isGold ? 0.6 : 0.45);
+  }
+
+  /** Play a named cue from sfx-cues.js. An unknown name throws: a typo must not go silent. */
+  playCue(name) {
+    const steps = cueSteps(name);
+    if (!this.initialized || this.muted) return;
+    const now = Tone.now() + 0.01;
+    for (const st of steps) {
+      const t = this._safeTime(st.v, now + st.t);
+      if (st.v === 'sfx') this.sfxSynth.triggerAttackRelease(st.n, st.d, t, st.g);
+      else if (st.v === 'kick') this.kick.triggerAttackRelease(st.n, st.d, t, st.g);
+      else if (st.v === 'pad') this.padSynth.triggerAttackRelease(st.n, st.d, t, st.g);
+      else if (st.v === 'whoosh') this.whoosh.triggerAttackRelease(st.d, t, st.g);
+      else throw new Error(`sfx: cue "${name}" uses unknown voice "${st.v}"`);
+    }
+  }
+
+  /** Chase rumble level 0..1 (0 = silent); ramps so it never clicks. */
+  setChaseRumble(level) {
+    if (!this.initialized) return;
+    const target = this.muted ? 0 : Math.max(0, Math.min(1, level)) * 0.9;
+    if (Math.abs(target - this._rumbleLevel) < 0.02) return;
+    this._rumbleLevel = target;
+    this.rumbleGain.gain.rampTo(target, 0.25);
   }
 
   playBarrierSmash() {

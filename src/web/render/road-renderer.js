@@ -22,6 +22,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { highTrackDeckY } from '../game/parkour-physics.js';
 import { RidePickupMeshes } from './ride-pickup-meshes.js';
 import { KickerMeshes } from './kicker-meshes.js';
+import { PursuerMesh } from './pursuer-mesh.js';
+import { PowerUpFx } from './power-up-fx.js';
 import { ExhaustFlames } from './exhaust-flames.js';
 import { GhostCar, GHOST_LANE } from './ghost-car.js';
 import {
@@ -50,6 +52,8 @@ export class RoadWorldRenderer {
 
     this.worldGroup = null;
     this.playerGroup = new THREE.Group();
+    this.powerUpFx = new PowerUpFx(this.playerGroup);
+    this._chaseCam = 0;
     this.playerWheels = [];
     this.rivalMeshes = [];
     this.ringMeshes = [];
@@ -257,6 +261,7 @@ export class RoadWorldRenderer {
     // Remove previous stage geometry cleanly
     if (this.worldGroup) {
       this.kickerMeshes?.dispose();
+      this.pursuer?.dispose();
       this.scene.remove(this.worldGroup);
       this.worldGroup.traverse((obj) => {
         if (obj.isMesh && obj.geometry && obj.userData.stageOwned) {
@@ -268,6 +273,7 @@ export class RoadWorldRenderer {
     this.scene.add(this.worldGroup);
     this.ridePickupMeshes = new RidePickupMeshes(this.worldGroup);
     this.kickerMeshes = new KickerMeshes(this.worldGroup);
+    this.pursuer = new PursuerMesh(this.worldGroup);
     this.padMeshes = [];
     this.ringMeshes = [];
     this.gateMeshes = [];
@@ -1126,6 +1132,10 @@ export class RoadWorldRenderer {
     this.composer.setSize(w, h);
   }
 
+  resetPowerUpFx() {
+    this.powerUpFx.reset();
+  }
+
   _placeOnRoad(group, s, laneOffset, yOffset = 0, pitchRad = 0) {
     const f = this.course.sampleAtDistance(s);
     this._vPos.copy(f.pos).addScaledVector(f.right, laneOffset);
@@ -1158,7 +1168,7 @@ export class RoadWorldRenderer {
   renderFrame(dt, nowSec, state) {
     if (!this.course) return;
     this.ridePickupMeshes?.update(this.course, state.ridePickups, nowSec);
-    this.kickerMeshes?.update(state.kickerAhead, nowSec);
+    this.kickerMeshes?.update(state.kickerAhead, state.kickerFlight, nowSec);
     if (this.ghostCar) {
       const show = Number.isFinite(state.ghostDistanceM);
       this.ghostCar.group.visible = show;
@@ -1170,6 +1180,10 @@ export class RoadWorldRenderer {
     const pitch = state.airborne ? Math.max(-0.28, Math.min(0.28, (state.vy || 0) * 0.025)) : 0;
     const f = this._placeOnRoad(this.playerGroup, state.distanceM, state.laneOffset, state.yOffset || 0, pitch);
     const pp = this.playerGroup.position;
+    // Last frame's camera offset: the pursuer is drawn just in front of the camera.
+    this.pursuer?.update(state.chase, state.distanceM, (g, s) => this._placeOnRoad(g, s, 0), nowSec,
+      { camBackM: this._camBackM ?? 6, camHeightM: this._camHeightM ?? 1.6 });
+    this.powerUpFx.update(state.powerUps, dt, nowSec);
 
     // Sync Breakable Barriers visibility & Collapse/Avalanche Chase Wall
     for (const b of this.barrierMeshes) {
@@ -1287,8 +1301,12 @@ export class RoadWorldRenderer {
     // Low, close chase camera (runner-game framing): the road rushes past right under the
     // lens, so speed reads from the ground itself. The speed term pulls it back a little so
     // a sprint still shows more road ahead.
-    const camBack = 4.6 + speedRatio * 1.5 - this.crankPulse * 0.25 + this._airCamBlend * 2.6;
-    const camHeight = 1.6 - Math.max(-0.08, Math.min(0.08, f.grade)) * 3.0 + this._airCamBlend * 1.35;
+    // A closing pursuer pulls the camera back and up so it comes into the bottom of the frame.
+    const chaseTarget = state.chase ? Math.max(0, Math.min(1, 1 - state.chase.gapM / 20)) : 0;
+    this._chaseCam += (chaseTarget - this._chaseCam) * Math.min(1, dt * 3);
+    const camBack = 4.6 + speedRatio * 1.5 - this.crankPulse * 0.25 + this._airCamBlend * 2.6 + this._chaseCam * 5.5;
+    const camHeight = 1.6 - Math.max(-0.08, Math.min(0.08, f.grade)) * 3.0 + this._airCamBlend * 1.35 + this._chaseCam * 2.4;
+
 
     // The camera follows the car's height slowly while it is airborne, so a jump visibly lifts
     // the car in the frame. Following it at the same rate kept the car fixed on screen and a jump looked like
@@ -1335,6 +1353,10 @@ export class RoadWorldRenderer {
     const sy = (Math.random() - 0.5) * this.shakeIntensity * 0.35;
 
     this.camera.position.set(this._currentCamPos.x + sx, this._currentCamPos.y + sy, this._currentCamPos.z);
+    // Where the camera really is (it trails its target at speed): the pursuer is kept in sight by this.
+    this._vPos.copy(pp).sub(this._currentCamPos);
+    this._camBackM = Math.max(0.5, this._vPos.dot(f.tangent));
+    this._camHeightM = -this._vPos.dot(f.up) + yOff; // above the road, not above a jumping car
     this.camera.lookAt(this._currentCamLook);
     this.camera.rotateZ(this._camRoll);
 
