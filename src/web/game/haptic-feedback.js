@@ -8,6 +8,9 @@
  */
 export const HAPTIC_PATTERNS = Object.freeze({
   jump_launch: [35],
+  kicker_hop: [15],
+  kicker_air: [30],
+  kicker_big: [30, 30, 70],
   gap_clear: [60],
   gap_high_clear: [40, 40, 90],
   barrier_smash: [110],

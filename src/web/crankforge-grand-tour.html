@@ -4,6 +4,10 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <title>CRANKFORGE: Grand Tour 3D — 4 大實景關卡巡迴賽</title>
+  <link rel="manifest" href="crankforge.webmanifest" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/crankforge-icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/crankforge-icon-192.png" />
 
   <script type="importmap">
   {
@@ -505,6 +509,24 @@
       .stage-grid { grid-template-columns: 1fr; }
       .summary-grid { grid-template-columns: repeat(2, 1fr); }
     }
+    /* Phone on the handlebar (landscape, ~360-430 px tall): the title card must fit without
+       scrolling, so the four stages go in one row and the decoration lines shrink. Scoped to
+       the title overlay: the summary, pause and ready cards keep their own layout. */
+    @media (orientation: landscape) and (max-height: 480px) {
+      #ovTitle { padding: 44px 10px 8px; }
+      #ovTitle .card { padding: 10px 14px; border-radius: 16px; width: min(900px, 100%); }
+      #ovTitle .card h1 { font-size: 20px; margin-bottom: 2px; }
+      #ovTitle .sub:first-of-type { display: none; }
+      #ovTitle .profile-pill { margin-bottom: 6px; padding: 3px 12px; }
+      #ovTitle .stage-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+      #ovTitle .stage-btn { padding: 6px 8px; border-radius: 11px; }
+      #ovTitle .stage-desc { display: none; }
+      #ovTitle .stage-top { flex-direction: column; align-items: flex-start; gap: 1px; }
+      #ovTitle .stage-rec { margin-top: 3px; font-size: 10px; }
+      #ovTitle .btn { padding: 8px 14px; font-size: 13px; }
+      #ovTitle .btn-row { gap: 8px; }
+      #ovTitle .btn-row + .btn-row { margin-top: 6px !important; }
+    }
   </style>
 </head>
 <body>
@@ -526,6 +548,7 @@
   <div class="toolbar">
     <button class="icon-btn" id="btnBackTitle" style="display:none" aria-label="回關卡選單">🏠</button>
     <button class="icon-btn" id="btnMute" aria-label="音效">🔊</button>
+    <button class="icon-btn" id="btnFullscreen" aria-label="全螢幕">⛶</button>
     <span class="session-pill" id="hudSession" aria-label="本次訓練時間">⏱ 0:00</span>
     <button class="icon-btn hide-in-ride" id="btnBloom">✨ 光影高畫質</button>
     <a class="icon-btn hide-in-ride" href="./da1605-ble-recorder.html" target="_blank">📡 BLE 驗證</a>
@@ -717,6 +740,7 @@
     import { medalTable, medalInfo } from './game/medal-pace.js';
     import { courseVersion } from './game/stage-records.js';
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
+    import { setupFullscreen } from './ui/fullscreen.js';
 
     function formatRaceTime(sec) {
       const t = Math.max(0, sec);
@@ -1093,6 +1117,7 @@
     const game = new GrandTourGame(ui);
     if (DEBUG_HUD) window.__crankforge = game; // inspection hook for ?debug sessions only
     game.init();
+    setupFullscreen({ toggle: $('btnFullscreen'), autoEnter: [$('stageGrid'), $('btnDemo')], onError: showToast });
 
     const cr10Row = $('cr10Row');
     for (let i = 0; i <= 10; i++) {

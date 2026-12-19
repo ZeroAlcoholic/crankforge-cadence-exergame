@@ -21,8 +21,12 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { highTrackDeckY } from '../game/parkour-physics.js';
 import { RidePickupMeshes } from './ride-pickup-meshes.js';
+import { KickerMeshes } from './kicker-meshes.js';
 import { ExhaustFlames } from './exhaust-flames.js';
 import { GhostCar, GHOST_LANE } from './ghost-car.js';
+import {
+  createReachProfile, terrainRow, terrainHeightAt, groundRowCount, groundRowPoints, groundRowIndices,
+} from './terrain-profile.js';
 
 const ROAD_HALF_WIDTH = 4.0;
 const CURB_WIDTH = 0.65;
@@ -252,6 +256,7 @@ export class RoadWorldRenderer {
 
     // Remove previous stage geometry cleanly
     if (this.worldGroup) {
+      this.kickerMeshes?.dispose();
       this.scene.remove(this.worldGroup);
       this.worldGroup.traverse((obj) => {
         if (obj.isMesh && obj.geometry && obj.userData.stageOwned) {
@@ -262,6 +267,7 @@ export class RoadWorldRenderer {
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
     this.ridePickupMeshes = new RidePickupMeshes(this.worldGroup);
+    this.kickerMeshes = new KickerMeshes(this.worldGroup);
     this.padMeshes = [];
     this.ringMeshes = [];
     this.gateMeshes = [];
@@ -276,9 +282,31 @@ export class RoadWorldRenderer {
     this._populateStageScenery(cfg);
   }
 
+  /** Ground cross-section at road frame f, cut back where it would reach over other road. */
+  _terrainRowAt(cfg, f) {
+    // A gap hazard gets a -24 m abyss under the broken bridge.
+    const abyss = (cfg.parkourHazards || []).some(
+      (h) => h.type === 'gap' && f.s >= h.startM - 2 && f.s <= h.endM + 2
+    );
+    return terrainRow(f.s, this.course.totalLength, {
+      isCity: cfg.sceneryStyle === 'neon_city',
+      reachL: this._roadReach(f.s, -1),
+      reachR: this._roadReach(f.s, 1),
+      abyss,
+    });
+  }
+
+  /** Puts a scenery prop on the ground surface; false when that spot is another road's ground. */
+  _dropOntoTerrain(cfg, f, p, lateral) {
+    const h = terrainHeightAt(this._terrainRowAt(cfg, f), lateral);
+    if (h === null) return false;
+    p.y = f.pos.y + h;
+    return true;
+  }
+
   _buildStageRoadAndTerrain(cfg) {
-    // Fixed spacing along the road (not a fixed count), so a longer course keeps its detail.
-    const SEGMENTS = Math.max(500, Math.ceil(this.course.totalLength / 4));
+    const SEGMENTS = groundRowCount(this.course.totalLength);
+    this._roadReach = createReachProfile(this.course, SEGMENTS);
     const totalLen = this.course.totalLength;
 
     const roadPos = [], roadNorm = [], roadUv = [], roadIdx = [];
@@ -330,35 +358,10 @@ export class RoadWorldRenderer {
       curbUv.push(0, vCurb, 1, vCurb, 0, vCurb, 1, vCurb);
 
       // 5. Sculpted PBR Terrain Mesh (flat urban deck for city stage, dramatic relief for nature stages)
-      const isCity = cfg.sceneryStyle === 'neon_city';
-      const offsets = [-105, -52, -22, -(ROAD_HALF_WIDTH + CURB_WIDTH), ROAD_HALF_WIDTH + CURB_WIDTH, 22, 52, 105];
-      const elevOffsets = isCity
-        ? [-0.3, -0.2, -0.15, -0.12, -0.12, -0.15, -0.2, -0.3]
-        : [
-            Math.sin(s * 0.022) * 18 + Math.cos(s * 0.055) * 6 + 15,
-            Math.sin(s * 0.032) * 8 + 5,
-            Math.sin(s * 0.05) * 2.6 + 0.8,
-            -0.14,
-            -0.14,
-            Math.cos(s * 0.048) * 2.6 + 0.8,
-            Math.cos(s * 0.03) * 8 + 5,
-            Math.cos(s * 0.02) * 18 + Math.sin(s * 0.052) * 6 + 15,
-          ];
-
-      // Carve a true -24m canyon abyss underneath gap hazards so jumping over a broken bridge looks dramatic!
-      const inGapAbyss = (cfg.parkourHazards || []).some(
-        (h) => h.type === 'gap' && s >= h.startM - 2 && s <= h.endM + 2
-      );
-
-      for (let k = 0; k < offsets.length; k++) {
-        const gp = f.pos.clone().addScaledVector(f.right, offsets[k]);
-        let yOff = elevOffsets[k];
-        if (inGapAbyss && k >= 2 && k <= 5) {
-          yOff = -24.0;
-        }
-        gp.y += yOff;
+      const row = this._terrainRowAt(cfg, f);
+      for (const gp of groundRowPoints(f, row)) {
         groundPos.push(gp.x, gp.y, gp.z);
-        groundUv.push(offsets[k] / 12, s / 12);
+        groundUv.push(gp.lateral / 12, s / 12);
       }
 
       if (i < SEGMENTS) {
@@ -381,10 +384,7 @@ export class RoadWorldRenderer {
           curbIdx.push(cb0 + 2, cb0 + 3, cb1 + 2, cb0 + 3, cb1 + 3, cb1 + 2);
         }
 
-        const g0 = i * 8, g1 = (i + 1) * 8;
-        for (let k = 0; k < 7; k++) {
-          groundIdx.push(g0 + k, g0 + k + 1, g1 + k, g0 + k + 1, g1 + k + 1, g1 + k);
-        }
+        groundIdx.push(...groundRowIndices(i));
       }
     }
 
@@ -546,27 +546,36 @@ export class RoadWorldRenderer {
         if (style === 'alpine') {
           const distOut = ROAD_HALF_WIDTH + 3.8 + rand() * 16;
           const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          p.y += Math.max(0, (distOut - 8) * 0.14);
           const key = rand() < 0.65 ? 'tree_pine.glb' : 'tree_oak.glb';
-          this._placeStageProp(key, p, rand() * Math.PI * 2, 3.8 + rand() * 2.4, distOut < 11);
+          const treeYaw = rand() * Math.PI * 2;
+          const treeScale = 3.8 + rand() * 2.4;
+          if (this._dropOntoTerrain(cfg, f, p, side * distOut)) this._placeStageProp(key, p, treeYaw, treeScale, distOut < 11);
           if (rand() < 0.4) {
-            const bp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 2.1 + rand() * 2.2));
-            this._placeStageProp('bush.glb', bp, rand() * Math.PI * 2, 2.0 + rand() * 0.8);
+            const bOut = ROAD_HALF_WIDTH + 2.1 + rand() * 2.2;
+            const bp = f.pos.clone().addScaledVector(f.right, side * bOut);
+            const bushYaw = rand() * Math.PI * 2;
+            const bushScale = 2.0 + rand() * 0.8;
+            if (this._dropOntoTerrain(cfg, f, bp, side * bOut)) this._placeStageProp('bush.glb', bp, bushYaw, bushScale);
           }
           if (rand() < 0.08) {
-            const tp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 7.5));
-            this._placeStageProp('tent_camp.glb', tp, roadYaw + Math.PI / 2, 2.8, true);
+            const tOut = ROAD_HALF_WIDTH + 7.5;
+            const tp = f.pos.clone().addScaledVector(f.right, side * tOut);
+            if (this._dropOntoTerrain(cfg, f, tp, side * tOut)) this._placeStageProp('tent_camp.glb', tp, roadYaw + Math.PI / 2, 2.8, true);
           }
         } else if (style === 'canyon') {
           const distOut = ROAD_HALF_WIDTH + 3.5 + rand() * 18;
           const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          p.y += Math.max(0, (distOut - 8) * 0.16);
           const rPick = rand();
           const key = rPick < 0.4 ? 'cliff_large.glb' : rPick < 0.75 ? 'cliff_block.glb' : 'rock_large.glb';
-          this._placeStageProp(key, p, rand() * Math.PI * 2, 4.2 + rand() * 4.5, distOut < 12, 0xc85a32);
+          const rockYaw = rand() * Math.PI * 2;
+          const rockScale = 4.2 + rand() * 4.5;
+          if (this._dropOntoTerrain(cfg, f, p, side * distOut)) this._placeStageProp(key, p, rockYaw, rockScale, distOut < 12, 0xc85a32);
           if (rand() < 0.28) {
-            const tp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 5.5 + rand() * 6));
-            this._placeStageProp('tree_autumn.glb', tp, rand() * Math.PI * 2, 3.2 + rand() * 1.4);
+            const tOut = ROAD_HALF_WIDTH + 5.5 + rand() * 6;
+            const tp = f.pos.clone().addScaledVector(f.right, side * tOut);
+            const treeYaw = rand() * Math.PI * 2;
+            const treeScale = 3.2 + rand() * 1.4;
+            if (this._dropOntoTerrain(cfg, f, tp, side * tOut)) this._placeStageProp('tree_autumn.glb', tp, treeYaw, treeScale);
           }
           if (s % 70 < spacing && side === 1) {
             const sp = f.pos.clone().addScaledVector(f.right, ROAD_HALF_WIDTH + 1.8);
@@ -579,11 +588,14 @@ export class RoadWorldRenderer {
           }
           const distOut = ROAD_HALF_WIDTH + 4.2 + rand() * 16;
           const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          p.y += Math.max(0, (distOut - 8) * 0.15);
-          if (rand() < 0.65) {
-            this._placeStageProp('tree_snow.glb', p, rand() * Math.PI * 2, 4.0 + rand() * 2.2, distOut < 11, 0xe8f4ff);
-          } else {
-            this._placeStageProp('rock_large.glb', p, rand() * Math.PI * 2, 4.0 + rand() * 3.0, false, 0xd8ecff);
+          const onGround = this._dropOntoTerrain(cfg, f, p, side * distOut);
+          const isTree = rand() < 0.65;
+          const yaw = rand() * Math.PI * 2;
+          const scale = isTree ? 4.0 + rand() * 2.2 : 4.0 + rand() * 3.0;
+          if (onGround && isTree) {
+            this._placeStageProp('tree_snow.glb', p, yaw, scale, distOut < 11, 0xe8f4ff);
+          } else if (onGround) {
+            this._placeStageProp('rock_large.glb', p, yaw, scale, false, 0xd8ecff);
           }
         } else if (style === 'neon_city') {
           // Real skyscrapers & urban grandstands lining both sides of the wet harbor circuit!
@@ -1138,9 +1150,15 @@ export class RoadWorldRenderer {
     this.playerBodyMat?.color.setHex(hex);
   }
 
+  /** Kicker ramps of the ride that is starting (kicker-jumps.js plan). */
+  syncKickers(kickers) {
+    this.kickerMeshes.sync(this.course, kickers);
+  }
+
   renderFrame(dt, nowSec, state) {
     if (!this.course) return;
     this.ridePickupMeshes?.update(this.course, state.ridePickups, nowSec);
+    this.kickerMeshes?.update(state.kickerAhead, nowSec);
     if (this.ghostCar) {
       const show = Number.isFinite(state.ghostDistanceM);
       this.ghostCar.group.visible = show;
@@ -1266,8 +1284,11 @@ export class RoadWorldRenderer {
     const airTarget = state.airborne && state.parkourState === 'running' ? 1.0 : 0.0;
     this._airCamBlend += (airTarget - this._airCamBlend) * Math.min(1, dt * 5.5);
 
-    const camBack = 5.3 + speedRatio * 1.15 - this.crankPulse * 0.25 + this._airCamBlend * 2.6;
-    const camHeight = 1.95 - Math.max(-0.08, Math.min(0.08, f.grade)) * 3.5 + this._airCamBlend * 1.35;
+    // Low, close chase camera (runner-game framing): the road rushes past right under the
+    // lens, so speed reads from the ground itself. The speed term pulls it back a little so
+    // a sprint still shows more road ahead.
+    const camBack = 4.6 + speedRatio * 1.5 - this.crankPulse * 0.25 + this._airCamBlend * 2.6;
+    const camHeight = 1.6 - Math.max(-0.08, Math.min(0.08, f.grade)) * 3.0 + this._airCamBlend * 1.35;
 
     // The camera follows the car's height slowly while it is airborne, so a jump visibly lifts
     // the car in the frame. Following it at the same rate kept the car fixed on screen and a jump looked like
@@ -1318,7 +1339,7 @@ export class RoadWorldRenderer {
     this.camera.rotateZ(this._camRoll);
 
     const targetFov =
-      62 + speedRatio * 18 + this.crankPulse * 1.8 + this._airCamBlend * 6 + (isNitro ? 6 : 0) + (state.drafting ? 3 : 0);
+      66 + speedRatio * 20 + this.crankPulse * 1.8 + this._airCamBlend * 6 + (isNitro ? 6 : 0) + (state.drafting ? 3 : 0);
     const nextFov = this.camera.fov + (targetFov - this.camera.fov) * Math.min(1, dt * 6);
     if (Math.abs(nextFov - this.camera.fov) > 0.02) {
       this.camera.fov = nextFov;

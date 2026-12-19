@@ -24,6 +24,7 @@ import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand } from './ride-events-feedback.js';
 import { WarmupCalibration } from './warmup-calibration.js';
+import { startKickers, stepKickers } from './kicker-feedback.js';
 import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
 import { startPace, stepPace, paceHud, ghostDistance, finishPaceFields, nextMedalGap, announcePace } from './ride-pace-feedback.js';
 import { AdaptiveQuality } from '../render/adaptive-quality.js';
@@ -421,6 +422,7 @@ export class GrandTourGame {
     };
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
     startRideEvents(this);
+    startKickers(this);
     startPace(this);
     startObjectives(this);
 
@@ -743,6 +745,7 @@ export class GrandTourGame {
     } else {
       this.totalDistanceM = pkRes.distanceM;
     }
+    stepKickers(this, dt, phys.u);
     this.speedMs = Math.max(0, this.worldSpeedMs / WORLD_SPEED_SCALE);
     stepRideEvents(this, dt, roadFrame.grade);
     stepPace(this);
@@ -1099,6 +1102,7 @@ export class GrandTourGame {
       isHighReady: Boolean(this.parkourTelegraph?.isHighReady),
       activeCollapse: this.parkourOut.activeCollapse,
       ridePickups: this.phase === 'playing' ? this.rideEvents?.pickups : null,
+      kickerAhead: this.phase === 'playing' ? this.kickerAhead : null,
       ghostDistanceM: ghostDistance(this),
       ghostKind: this.ghost?.kind,
       drafting: this.drafting,

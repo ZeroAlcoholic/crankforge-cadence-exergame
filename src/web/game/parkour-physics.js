@@ -57,7 +57,7 @@ export function computeJumpArc(riseAboveRamp, timeToPeakSec, fallGravityMult = 1
   const apexY = launchY + dh;
   const timeToLand = Math.sqrt((2 * apexY) / gDown);
   const totalAirTime = th + timeToLand;
-  return { vy0, gUp, gDown, apexY, timeToPeak: th, timeToLand, totalAirTime };
+  return { vy0, gUp, gDown, apexY, launchY, timeToPeak: th, timeToLand, totalAirTime };
 }
 
 /**
@@ -179,6 +179,31 @@ export class ParkourEngine {
       isReady: worldSpeedMs >= reqSpeed,
       isHighReady: highSpeed !== null && worldSpeedMs >= highSpeed,
     };
+  }
+
+  /** True when nothing else owns the car's height: running, on the road, not in the air. */
+  get groundFree() {
+    return this.state === 'running' && !this.airborne && !this.onHighTrack && !this.inMud;
+  }
+
+  /** Lift the car onto a ramp that is not a hazard (a kicker). Ignored unless groundFree. */
+  setRampHeight(y) {
+    if (this.groundFree) this.yOffset = Math.max(0, y);
+  }
+
+  /**
+   * Leave a kicker lip on `arc` (computeJumpArc with launchY = lip height). No gap is under
+   * it, so the airborne step lands the car back on the road and nothing can fail.
+   */
+  launchFree(arc, slowMoSec = 0) {
+    if (!this.groundFree) return false;
+    this.activeJumpArc = arc;
+    this.activeGap = null;
+    this.yOffset = arc.launchY;
+    this.vy = arc.vy0;
+    this.airborne = true;
+    this.slowMoSec = Math.max(this.slowMoSec, slowMoSec);
+    return true;
   }
 
   _triggerFail(reason, hazard, currentDistM) {
