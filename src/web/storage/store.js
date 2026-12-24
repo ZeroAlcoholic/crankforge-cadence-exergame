@@ -140,7 +140,7 @@ export class CrankforgeStore {
       ...profile,
       rpmBase: entry.nextRpmBase || profile.rpmBase,
       totalRides: (profile.totalRides || 0) + 1,
-      totalKm: Number(((profile.totalKm || 0) + (entry.distanceKm || 0)).toFixed(2)),
+      totalKm: Number(((profile.totalKm || 0) + (entry.simulated ? 0 : entry.distanceKm || 0)).toFixed(2)),
       bestScore: entry.simulated ? prevBestScore : Math.max(prevBestScore, entry.score || 0),
       bestSprintRpm: entry.simulated ? profile.bestSprintRpm || 0 : Math.max(profile.bestSprintRpm || 0, entry.sprintRawAvg || 0),
       challengeStars: (profile.challengeStars || 0) + (entry.simulated ? 0 : entry.challengeStars || 0),

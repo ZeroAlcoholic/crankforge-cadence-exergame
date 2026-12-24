@@ -50,6 +50,6 @@ export function nextMilestone(totalKm) {
     targetKm: m.km,
     currentKm: totalKm,
     pct: Math.min(100, Math.round((totalKm / m.km) * 100)),
-    remainingKm: Math.max(0, Number((m.km - totalKm).toFixed(1))),
+    remainingKm: Math.ceil(Number(((m.km - totalKm) * 10).toFixed(4))) / 10, // rounded up: 0 only once it is reached,
   };
 }

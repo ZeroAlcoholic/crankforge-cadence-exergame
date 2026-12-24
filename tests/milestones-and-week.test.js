@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MILESTONES, perksFor, milestonesPassed, ownedPaints } from '../src/web/game/milestones.js';
+import { MILESTONES, perksFor, milestonesPassed, ownedPaints, nextMilestone } from '../src/web/game/milestones.js';
 import { MILESTONE_PAINTS, PAINTS, paintById, nextPaint, mergeCollection } from '../src/web/game/collectibles.js';
 import { ExhaustFlames } from '../src/web/render/exhaust-flames.js';
 import { dayKey, addRideDay, weekDots } from '../src/web/game/ride-week.js';
@@ -73,4 +73,31 @@ test('a real ride marks its day; a keyboard ride does not', async () => {
   const store = new CrankforgeStore();
   assert.deepEqual((await store.recordRide({ ...ride, simulated: true })).profile.rideDays, []);
   assert.deepEqual((await store.recordRide(ride)).profile.rideDays, ['2026-12-24']);
+});
+
+test('distance left reads zero only once the milestone is reached', () => {
+  for (const m of MILESTONES) {
+    assert.ok(nextMilestone(m.km - 0.01).remainingKm > 0);
+    assert.notEqual(nextMilestone(m.km).nextTitle, m.title);
+  }
+});
+
+test('leaving a ride puts the owned paint back on the car; the title is redrawn only on the title', () => {
+  const { game } = makeHeadlessGame(STAGES[0], 74);
+  const worn = [];
+  game.renderer = { setCarPaint: (c) => worn.push(c) };
+  let drawn = 0;
+  game.ui = { onStagesReady: () => { drawn += 1; }, onPhaseChange() {} };
+  game.refreshTitle();
+  assert.equal(drawn, 0, 'riding');
+  game.returnToTitle();
+  assert.equal(drawn, 1);
+  assert.deepEqual(worn, [paintById(game.profile.carPaint).color]);
+});
+
+test('milestones are earned by real distance only', async () => {
+  const store = new CrankforgeStore();
+  const km = (await store.recordRide({ distanceKm: 4, simulated: true })).profile.totalKm;
+  assert.equal(km, 0);
+  assert.equal((await store.recordRide({ distanceKm: 4 })).profile.totalKm, 4);
 });

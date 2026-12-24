@@ -467,8 +467,10 @@ export class GrandTourGame {
 
   /** The page left or came back on screen (app switch, screen off). */
   onVisibilityChange(visible) {
-    if (visible) onPageVisible(this);
-    else onPageHidden(this);
+    if (visible) {
+      onPageVisible(this);
+      this.refreshTitle(); // it may be another day
+    } else onPageHidden(this);
   }
 
   returnToTitle() {
@@ -481,8 +483,15 @@ export class GrandTourGame {
     if (this.adapter.mode === 'keyboard' || this.adapter.mode === 'replay') {
       this.adapter.stop();
     }
-    this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
+    this.refreshTitle();
     this.ui.onPhaseChange('title');
+  }
+
+  /** Redraw what the title shows of the profile and of today (nothing in other phases). */
+  refreshTitle() {
+    if (this.phase !== 'title') return;
+    this._applyLook(); // a paint picked up on a ride that was left does not stay on
+    this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
   }
 
   async saveRideFeedback(patch) {
@@ -822,6 +831,7 @@ export class GrandTourGame {
     });
 
     const navAtFinish = this._navGen;
+    const kmBefore = this.profile.totalKm || 0;
     const pace = finishPaceFields(this);
     const saved = await this.store.recordRide({
       stageId: this.stageId,
@@ -849,6 +859,7 @@ export class GrandTourGame {
       // The rider left (home / restart) while the ride was being saved: keep the stored
       // result, but do not restore this session's baseline or arm its auto-continue.
       this.profile = { ...saved.profile };
+      this.refreshTitle();
       return;
     }
     this.profile = { ...saved.profile, rpmBase: sessionBase };
@@ -861,7 +872,7 @@ export class GrandTourGame {
     }
     if (navAtFinish !== this._navGen) return; // left during the leaderboard read
     const totalKm = this.profile.totalKm;
-    const unlock = { ...nextMilestone(totalKm), earned: milestonesPassed(totalKm - distanceKm, totalKm).map((m) => m.title) };
+    const unlock = { ...nextMilestone(totalKm), earned: milestonesPassed(kmBefore, totalKm).map((m) => m.title) };
     this._applyLook();
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
