@@ -19,6 +19,22 @@ export const STAGE_MUSIC = Object.freeze({
 
 export const MENU_MUSIC = 'menu';
 
+/** Tempo of every track. A beat falls on 0 s and the length is a whole number of beats. */
+export const TRACK_BPM = Object.freeze({
+  'alpine-main': 165, 'alpine-final': 180,
+  'canyon-main': 160, 'canyon-final': 175,
+  'glacier-main': 165, 'glacier-final': 180,
+  'neon-main': 145, 'neon-final': 160,
+  menu: 165,
+});
+
+/** A track without a tempo throws: the crank notes would drift against it unnoticed. */
+export function trackBpm(name) {
+  const bpm = TRACK_BPM[name];
+  if (!bpm) throw new Error(`audio: no tempo for track "${name}"`);
+  return bpm;
+}
+
 export const SAMPLES = Object.freeze([
   'finish', 'crowd-cheer', 'record', 'medal', 'fail', 'caught', 'escape-cheer',
   'nitro', 'overtake', 'pickup', 'final-lap', 'hoop', 'objective',

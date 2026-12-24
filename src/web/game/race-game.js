@@ -33,7 +33,7 @@ import { playFeedback } from './feedback-catalog.js';
 import { PromptChannel, notify } from './prompt-channel.js';
 import { handleParkourEvents } from './parkour-feedback.js';
 import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, PAD_SPACING_M, RING_GAIN, NITRO_SEC } from './earned-boosts.js';
-import { startFever, stepFever, raiseFever, restFever } from './fever-economy.js';
+import { startFever, stepFever, raiseFever, restFever, MAX_TIER } from './fever-economy.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
 import { startPowerUps, stepPowerUps, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
@@ -737,6 +737,8 @@ export class GrandTourGame {
       steadiness: snap.steadiness,
       fever: this.feverTier >= 3 || this.nitroTimer > 0 || this.rehitActive,
       oasis: this.recovery,
+      push: this.rehitActive || this.nitroTimer > 0 || this.feverTier === MAX_TIER,
+      dt,
     });
 
     this._sparkAccum += dt;

@@ -11,6 +11,7 @@
 import * as Tone from 'tone';
 import { cueSteps } from './sfx-cues.js';
 import { MusicPlayer } from './music-player.js';
+import { secToNextEighth, targetRate, glideRate } from './beat-clock.js';
 import { stageMusic, MENU_MUSIC } from './music-tracks.js';
 
 const PENTATONIC = ['D4', 'F4', 'G4', 'A4', 'C5', 'D5', 'F5', 'A5'];
@@ -242,8 +243,9 @@ export class AudioEngine {
     }
   }
 
-  updateState({ bpm, intensity, steadiness, fever, oasis }) {
+  updateState({ bpm, intensity, steadiness, fever, oasis, push = false, dt = 0 }) {
     if (!this.initialized) return;
+    this.music.setRate(glideRate(this.music.rate, targetRate({ rest: oasis, push }), dt));
     const clampedBpm = Math.max(96, Math.min(164, bpm));
     if (Math.abs(clampedBpm - this.targetBpm) > 0.5) {
       this.targetBpm = clampedBpm;
@@ -260,7 +262,8 @@ export class AudioEngine {
   }
 
   /**
-   * True wall-clock 1/8-note quantized crank pluck (fixes Transport-vs-AudioContext clock bug).
+   * A crank stroke as a note on the next eighth of what is being heard: the recorded track, or
+   * the synth band while there is none.
    */
   triggerCrankPulse(u = 1.0) {
     if (!this.initialized || !this.running || this.muted) return;
@@ -268,10 +271,10 @@ export class AudioEngine {
     if (now - this._lastPluckWall < 0.24) return;
     this._lastPluckWall = now;
 
-    const eighthSec = 30 / Math.max(60, this.targetBpm);
-    const sinceLastStep = Math.max(0, now - this._lastStepAudioTime);
-    const rem = eighthSec - (sinceLastStep % eighthSec);
-    const quantizedWallTime = now + (rem < 0.02 ? eighthSec : rem);
+    const beat = this.music?.beat ?? {
+      positionSec: Math.max(0, now - this._lastStepAudioTime), bpm: Math.max(60, this.targetBpm), rate: 1,
+    };
+    const quantizedWallTime = now + secToNextEighth(beat.positionSec, beat.bpm, beat.rate);
 
     const baseIdx = Math.min(
       PENTATONIC.length - 1,
@@ -279,7 +282,9 @@ export class AudioEngine {
     );
     this._pluckIdx++;
     const t = this._safeTime('sfx', quantizedWallTime);
-    this.sfxSynth.triggerAttackRelease(PENTATONIC[baseIdx], '16n', t, 0.28);
+    // The music's pitch moves with its speed; the note moves along so it stays in tune with it.
+    const freq = Tone.Frequency(PENTATONIC[baseIdx]).toFrequency() * beat.rate;
+    this.sfxSynth.triggerAttackRelease(freq, '16n', t, 0.28);
   }
 
   playPrismCollect(comboTier = 1, isGold = false) {
@@ -297,6 +302,7 @@ export class AudioEngine {
   /** Play a named cue from sfx-cues.js. An unknown name throws: a typo must not go silent. */
   /** Music for a stage (main loop); its final-lap version starts loading too. */
   setStageMusic(stageId) {
+    this.music?.setRate(1);
     const m = stageMusic(stageId);
     this._selectTrack(m.main);
     // Only this stage's tracks and the menu stay open; others are released.
@@ -328,6 +334,7 @@ export class AudioEngine {
 
   /** Title and summary screens. */
   playMenuMusic() {
+    this.music?.setRate(1);
     this._selectTrack(MENU_MUSIC);
     // The effort filter is only driven during a ride; it may be shut from a stop.
     this.masterFilter?.frequency.rampTo(4400, 0.5);

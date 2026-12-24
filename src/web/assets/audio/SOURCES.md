@@ -13,6 +13,10 @@ to MP3 by `scripts/encode-audio.sh`. Music: −20 LUFS, 112 kbps stereo. Clips: 
 | neon-main.mp3 / neon-final.mp3 | Neon Sign Circuit (145 / climax 160 BPM) | https://opengameart.org/content/neon-sign-circuit |
 | menu.mp3 | Racing Game Menu (165 BPM) | https://opengameart.org/content/racing-game-menu |
 
+Tempo check: each file's length is a whole number of beats at its tempo, and note onsets above
+6 kHz, folded over the eighth note, fall 0 to 6 ms after the grid that starts at 0 s. The tempos
+are registered in `src/web/audio/music-tracks.js` (`TRACK_BPM`).
+
 ## Clips — Mixkit Sound Effects Free License (free for personal and commercial use, no attribution required)
 
 | File | Mixkit sound (id) |

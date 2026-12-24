@@ -21,7 +21,7 @@ function fakeTone() {
 function fakeTracks() {
   const opened = new Map(); // url -> { resolve, reject, media }
   const openTrack = (url) => new Promise((resolve, reject) => {
-    const media = { node: {}, plays: 0, pauses: 0, closed: false, play() { this.plays++; return Promise.resolve(); }, pause() { this.pauses++; }, close() { this.closed = true; } };
+    const media = { node: {}, plays: 0, pauses: 0, closed: false, play() { this.plays++; return Promise.resolve(); }, pause() { this.pauses++; }, close() { this.closed = true; }, pos: 0, rate: 1, position() { return this.pos; }, setRate(r) { this.rate = r; } };
     opened.set(url, { resolve: () => resolve(media), reject: () => reject(new Error('404')), media });
   });
   const url = (n) => `./assets/audio/music/${n}.mp3`;

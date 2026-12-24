@@ -15,7 +15,7 @@
  * is never silent and never stuck on the wrong tune.
  */
 import * as ToneLib from 'tone';
-import { musicUrl, sampleUrl, SAMPLES } from './music-tracks.js';
+import { musicUrl, sampleUrl, SAMPLES, trackBpm } from './music-tracks.js';
 
 const FADE_SEC = 0.8;
 const XFADE_SEC = 1.6;
@@ -32,6 +32,8 @@ function openStreamedTrack(Tone, url) {
     const el = new Audio();
     el.preload = 'auto';
     el.loop = true;
+    // Pitch follows speed: keeping the pitch needs a time-stretcher running on the phone.
+    el.preservesPitch = false;
     const ok = () => { cleanup(); resolve(el); };
     const fail = () => { cleanup(); reject(new Error(`${url}: ${el.error?.message || 'media error'}`)); };
     const cleanup = () => { el.removeEventListener('canplay', ok); el.removeEventListener('error', fail); };
@@ -44,6 +46,8 @@ function openStreamedTrack(Tone, url) {
       node,
       play: () => el.play(),
       pause: () => el.pause(),
+      position: () => el.currentTime,
+      setRate: (rate) => { el.playbackRate = rate; },
       close: () => { el.pause(); el.removeAttribute('src'); el.load(); node.disconnect(); },
     };
   });
@@ -68,6 +72,7 @@ export class MusicPlayer {
     this.wanted = null;
     this.playing = false;
     this._seq = 0;
+    this.rate = 1;
     this.samples = new Map(); // name -> ToneAudioBuffer (null while loading)
     this._clipEnd = 0;
     this._warned = new Set();
@@ -120,6 +125,7 @@ export class MusicPlayer {
       return;
     }
     this.current = track;
+    track.media.setRate(this.rate);
     if (this.playing) this._fadeIn(track, old ? XFADE_SEC : FADE_SEC);
     if (old) this._retire(old, XFADE_SEC);
   }
@@ -157,6 +163,19 @@ export class MusicPlayer {
     setTimeout(() => {
       if (!this.playing && this.current === c) c.media.pause();
     }, FADE_SEC * 1000 + 50);
+  }
+
+  /** Speed of the music, 1 = as recorded. A new track takes it over. */
+  setRate(rate) {
+    if (rate === this.rate) return;
+    this.rate = rate;
+    this.current?.media.setRate(rate);
+  }
+
+  /** { positionSec, bpm, rate } of the track being heard, or null while there is none. */
+  get beat() {
+    if (!this.active) return null;
+    return { positionSec: this.current.media.position(), bpm: trackBpm(this.current.name), rate: this.rate };
   }
 
   /** True while the recorded track asked for is playing (the synth band stays quiet then). */
