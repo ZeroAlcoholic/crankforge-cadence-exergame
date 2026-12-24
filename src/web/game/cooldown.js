@@ -6,6 +6,7 @@
  */
 import { STAGES } from './stages.js';
 import { EffortSpeed } from './effort-model.js';
+import { clearRideEffects } from './ride-effects.js';
 
 export const COOLDOWN_SEC = 60;
 
@@ -36,14 +37,7 @@ export function startCooldown(game) {
   game.effort = new EffortSpeed();
   game.effort.reset(0);
   game.worldSpeedMs = 0;
-  // Effects of the race just finished must not run on through the cool-down.
-  game.nitroTimer = 0;
-  game.boostTimer = 0;
-  game.feverTier = 1;
-  game.drafting = false;
-  game.laneOffset = 0;
-  game.parkourTelegraph = null;
-  game.parkourOut = { ...game.parkourOut, yOffset: 0, airborne: false, state: 'running', activeCollapse: null };
+  clearRideEffects(game);
   game.renderer.snapCamera?.();
   game.ui.onPhaseChange('cooldown');
 }

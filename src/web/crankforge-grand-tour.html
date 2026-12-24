@@ -173,7 +173,7 @@
       padding: 4px 12px 6px; box-shadow: 0 0 18px rgba(245, 158, 11, 0.35);
     }
     #warmPanel.show { display: block; }
-    :root { --warm-toolbar-clear: 176px; }
+    :root { --warm-toolbar-clear: 224px; }
     @media (max-width: 600px) {
       #warmPanel { top: 52px; width: 94vw; }
     }
@@ -183,6 +183,8 @@
     .warm-tip { font-size: clamp(11px, 2vmin, 14px); color: #e2e8f0; margin: 2px 0 4px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .warm-track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
     .warm-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #34d399); transition: width 0.2s; }
+    /* Above the full-screen cards (z-index 20): they cover the HUD and its reconnect button. */
+    #btnLinkLost { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; padding: 10px 20px; font-size: 16px; border-color: #f59e0b; }
     #btnSkipWarm, #btnWarmReconnect { padding: 2px 8px; font-size: 11px; pointer-events: auto; white-space: nowrap; }
     .haul-line { margin-top: 4px; font-size: 12px; color: #fde68a; font-weight: 800; }
     #rewindFx {
@@ -581,6 +583,7 @@
     <div class="warm-tip"><span id="warmTip">用舒服的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
     <div class="warm-track"><div class="warm-fill" id="warmFill"></div></div>
   </div>
+  <button class="icon-btn" id="btnLinkLost" style="display:none">🔄 重連感測器</button>
   <div id="rewindFx"><div class="rewind-pill">⏪ 再衝一次</div></div>
 
   <div class="toolbar">
@@ -720,8 +723,7 @@
   <div class="overlay" id="ovPaused">
     <div class="card">
       <h1>⏸️ 已自動暫停</h1>
-      <p class="sub">偵測到停踩超過 6 秒。重新踩踏即可無縫恢復騎乘！</p>
-      <p class="sub">2 分鐘沒動作會進入待機省電。</p>
+      <p class="sub">踩踏就繼續</p>
     </div>
   </div>
 
@@ -981,6 +983,7 @@
           $('chaseFx').style.opacity = '0';
           $('briefing').classList.remove('show');
           document.body.classList.remove('briefing-up');
+          for (const id of ['speedLines', 'failFlash', 'rewindFx']) $(id).classList.remove('on');
         }
         $('ovLoading').classList.toggle('visible', phase === 'loading');
         $('ovTitle').classList.toggle('visible', phase === 'title');
@@ -992,7 +995,7 @@
         $('ovSummary').classList.toggle('visible', phase === 'finished');
         if (phase === 'finished') $('btnNextStage').textContent = `➡️ ${nextStepLabel(game)}`;
         $('hud').classList.toggle('visible', phase === 'playing' || phase === 'paused');
-        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' || easyRide ? 'inline-block' : 'none';
+        $('btnBackTitle').style.display = phase === 'ready' || phase === 'playing' || phase === 'paused' || easyRide ? 'inline-block' : 'none';
         document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused' || easyRide);
         $('demoBar').classList.toggle('show', (phase === 'playing' || easyRide) && game.adapter.mode === 'keyboard');
         screenWake.set(!game.standby.active);
@@ -1021,6 +1024,8 @@
         $('dot3').classList.toggle('filled', n >= 3);
       },
       onHudTick(h) {
+        const cardUp = h.phase === 'ready' || h.phase === 'paused' || h.phase === 'finished';
+        $('btnLinkLost').style.display = cardUp && h.mode === 'ble' && !h.bleConnected && !h.bleReconnecting ? 'block' : 'none';
         if (h.phase !== 'playing' && h.phase !== 'paused') return;
         updateCue(h);
         $('hudProgress').style.width = `${(h.progress * 100).toFixed(1)}%`;
@@ -1307,6 +1312,7 @@
     }
     $('btnReconnectBle').addEventListener('click', reconnectBle);
     $('btnWarmReconnect').addEventListener('click', reconnectBle);
+    $('btnLinkLost').addEventListener('click', reconnectBle);
 
     $('btnMute').addEventListener('click', () => {
       const muted = game.audio.toggleMute();

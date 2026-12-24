@@ -3,6 +3,7 @@
  * The screen wake lock is the UI's (onStandby); audio and the frame loop are handled here.
  */
 import { Standby } from './standby.js';
+import { pauseSprintAudit } from './sprint-audit.js';
 
 export function createStandby() {
   return new Standby();
@@ -42,6 +43,7 @@ export function isPageVisible() {
 export function onPageHidden(game) {
   if (game.phase === 'playing') {
     game.phase = 'paused';
+    pauseSprintAudit(game);
     game.ui.onPhaseChange('paused');
   }
   game.audio.sleep();

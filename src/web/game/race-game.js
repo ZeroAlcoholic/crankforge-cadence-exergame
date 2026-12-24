@@ -27,6 +27,8 @@ import { planGates, planRings, isResting, driveRpm } from './course-plan.js';
 import { startRivals, stepRivals } from './rivals.js';
 import { startFatigueAssist, stepFatigueAssist } from './fatigue-assist.js';
 import { enterCooldownIfDue, stepCooldown, finishCooldown, linkState } from './cooldown.js';
+import { clearRideEffects } from './ride-effects.js';
+import { startSprintAudit, pauseSprintAudit, resumeSprintAudit, finishSprintAudit } from './sprint-audit.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
@@ -205,7 +207,7 @@ export class GrandTourGame {
     const cfg = getStageById(stageId);
     this._switchingStage = true;
     this.stageId = cfg.id;
-    this.ui.showToast(`🔄 正在切換至【${cfg.name}】真實 HDRI 與 3D 場景...`);
+    this.ui.showToast(`⏳ ${cfg.name}`);
 
     try {
       this.course = buildStageCourse(cfg);
@@ -217,7 +219,6 @@ export class GrandTourGame {
       this._switchingStage = false;
     }
     this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
-    this.ui.showToast(`✅ 已切換至【${cfg.name}】！`);
   }
 
   async advanceToNextStageAndPlay() {
@@ -234,7 +235,7 @@ export class GrandTourGame {
       await this.selectStage(nextStage.id);
     } catch (err) {
       console.error('[Game] next-stage load failed:', err);
-      this.ui.showToast(`⚠️ 載入【${nextStage.name}】失敗（${err?.message || err}）。請按「重騎本關」或回關卡選單`);
+      this.ui.showToast('⚠️ 載入失敗，按「重騎本關」');
       return;
     } finally {
       this.ui.onStageSwitching?.(false);
@@ -287,14 +288,7 @@ export class GrandTourGame {
     this.effort = new EffortSpeed();
     this.effort.reset(0);
     this.worldSpeedMs = 0;
-    // Effects left from an abandoned race would otherwise render through the whole warm-up.
-    this.nitroTimer = 0;
-    this.boostTimer = 0;
-    this.feverTier = 1;
-    this.drafting = false;
-    this.laneOffset = 0;
-    this.parkourTelegraph = null;
-    this.parkourOut = { ...this.parkourOut, yOffset: 0, airborne: false, state: 'running', activeCollapse: null };
+    clearRideEffects(this);
     this.audio.setStageMusic(this.stageId);
     this.audio.start();
     this.ui.onPhaseChange('warmup');
@@ -455,6 +449,7 @@ export class GrandTourGame {
 
   returnToTitle() {
     this.phase = 'title';
+    clearRideEffects(this);
     this._navGen++;
     this.session.reset();
     if (this._storedRpmBase) this.profile = { ...this.profile, rpmBase: this._storedRpmBase };
@@ -500,6 +495,7 @@ export class GrandTourGame {
         if (this.readyCrankCount >= 3) this._beginWarmupOrRace();
       } else if (this.phase === 'paused' && !this.standby.active && isPageVisible()) {
         this.phase = 'playing';
+        resumeSprintAudit(this);
         this.quality.resetRun();
         this.idleStopSec = 0;
         this.audio.start();
@@ -532,14 +528,14 @@ export class GrandTourGame {
     this.rehitActive = true;
     this.rehitRemainSec = REHIT_DURATION_SEC;
     this.rehitOvercharge = false;
-    this.pipeline.startSprintAudit();
+    startSprintAudit(this);
     playFeedback(this, 'sprint_start', `🔥 衝刺 ${REHIT_DURATION_SEC} 秒！`);
   }
 
   _finishRehitSprint() {
     this.rehitActive = false;
     this.rehitCompleted++;
-    const rawAvg = this.pipeline.endSprintAudit();
+    const rawAvg = finishSprintAudit(this);
     this.rehitPeakAvgRpm = Math.max(this.rehitPeakAvgRpm, rawAvg);
 
     const targetSprintRpm = (this.profile.rpmBase || 74) * 1.2;
@@ -564,6 +560,7 @@ export class GrandTourGame {
     } else if (this.elapsedSec > 4.0) {
       this.idleStopSec += dt;
       if (this.idleStopSec >= AUTO_PAUSE_IDLE_SEC) {
+        pauseSprintAudit(this);
         this.phase = 'paused';
         this.audio.stop();
         this.ui.onPhaseChange('paused');
@@ -768,7 +765,7 @@ export class GrandTourGame {
     this.prompts.clear();
     if (this.rehitActive) {
       this.rehitActive = false;
-      this.rehitPeakAvgRpm = Math.max(this.rehitPeakAvgRpm, this.pipeline.endSprintAudit());
+      this.rehitPeakAvgRpm = Math.max(this.rehitPeakAvgRpm, finishSprintAudit(this));
     }
     this.audio.stop();
     playFeedback(this, 'race_finish');

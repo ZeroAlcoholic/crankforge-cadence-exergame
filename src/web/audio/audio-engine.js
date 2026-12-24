@@ -73,6 +73,7 @@ export class AudioEngine {
 
     await Tone.start();
     Tone.getDestination().volume.value = -6;
+    Tone.getDestination().mute = this.muted; // the button may have been used before the first sound
 
     // Last stage: a peak guard after the limiter, which alone let a fanfare over a music
     // crossfade overshoot to clipping. Unity below 0.7 (the mix is untouched), then a tanh
@@ -241,6 +242,12 @@ export class AudioEngine {
     if (this.initialized) {
       Tone.getDestination().mute = muted;
     }
+  }
+
+  /** @returns {boolean} whether the game is silent now */
+  toggleMute() {
+    this.setMuted(!this.muted);
+    return this.muted;
   }
 
   updateState({ bpm, intensity, steadiness, fever, oasis, push = false, dt = 0 }) {
