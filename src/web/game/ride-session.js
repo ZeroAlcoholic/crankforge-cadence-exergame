@@ -22,6 +22,7 @@ export class RideSession {
     this.distanceKm = 0;
     this.countdown = null; // null = auto-continue not armed
     this.rpmBase = null;
+    this.effortAvg = null; // slow average of cadence / baseline (fatigue-assist.js)
     this.cruiseRpmSum = 0;
     this.cruiseRpmSamples = 0;
   }

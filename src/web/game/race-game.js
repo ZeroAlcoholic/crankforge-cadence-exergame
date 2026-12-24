@@ -17,19 +17,23 @@ import { GameplayMapper, updateEwmaBaseline } from '../mapper/mapper.js';
 import { SensorAdapter } from '../adapters/sensor-adapter.js';
 import { AudioEngine } from '../audio/audio-engine.js';
 import { STAGES, getStageById, buildStageCourse } from './stages.js';
-import { EffortSpeed, targetWorldSpeed, CRUISE_WORLD_SPEED } from './effort-model.js';
-import { rehitTriggerDistances, computeRideGrade, REHIT_DURATION_SEC, GATE_CUE_M } from './ride-rules.js';
+import { EffortSpeed, CRUISE_WORLD_SPEED, estimateWatts } from './effort-model.js';
+import { computeRideGrade, REHIT_DURATION_SEC, GATE_CUE_M } from './ride-rules.js';
 import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand, chaseView } from './ride-events-feedback.js';
+import { planGates, spacedOffRecovery, recoveryDriveRpm } from './course-plan.js';
+import { startRivals, stepRivals } from './rivals.js';
+import { startFatigueAssist, stepFatigueAssist } from './fatigue-assist.js';
+import { cooldownDue, startCooldown, stepCooldown, finishCooldown } from './cooldown.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
 import { PromptChannel, notify } from './prompt-channel.js';
 import { handleParkourEvents } from './parkour-feedback.js';
 import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, PAD_SPACING_M, RING_GAIN, NITRO_SEC } from './earned-boosts.js';
-import { startFever, stepFever, raiseFever } from './fever-economy.js';
+import { startFever, stepFever, raiseFever, restFever } from './fever-economy.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
 import { startPowerUps, stepPowerUps, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
@@ -44,10 +48,7 @@ import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
 
 const WORLD_SPEED_SCALE = 1.9;
 const AUTO_PAUSE_IDLE_SEC = 6.0;
-const SLINGSHOT_CHARGE_SEC = 3.0;
-// Rivals ride the same effort curve, slightly below 1 so a rider at their own baseline
-// can reel in the field with clean hazard runs.
-const RIVAL_PACE = 0.91;
+const RING_SPACING_M = 88;
 
 export class GrandTourGame {
   constructor(ui) {
@@ -174,21 +175,10 @@ export class GrandTourGame {
     this.parkourFails = 0;
 
     const len = this.course.totalLength;
-    for (let s = 150; s < len - 100; s += PAD_SPACING_M) {
-      this.boostPads.push({ distanceM: s, laneOffset: 0, cooldown: 0 });
-    }
-    for (let s = 80; s < len - 60; s += 88) {
-      this.energyRings.push({ distanceM: s, laneOffset: 0, collected: false });
-    }
-    const gateCount = this.currentStage.mechanics.cadenceGates || 2;
-    for (let i = 1; i <= gateCount; i++) {
-      const frac = i / (gateCount + 1);
-      this.cadenceGates.push({
-        id: i,
-        distanceM: len * frac,
-        triggeredLap: 0,
-      });
-    }
+    const stage = this.currentStage;
+    this.boostPads = spacedOffRecovery(stage, 150, len - 100, PAD_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, cooldown: 0 }));
+    this.energyRings = spacedOffRecovery(stage, 80, len - 60, RING_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, collected: false }));
+    this.cadenceGates = planGates(stage);
     this.parkour = new ParkourEngine(this.currentStage.parkourHazards || [], {
       baseWorldSpeedMs: CRUISE_WORLD_SPEED,
     });
@@ -231,6 +221,10 @@ export class GrandTourGame {
 
   async advanceToNextStageAndPlay() {
     if (this._switchingStage) return; // a switch is already under way
+    if (cooldownDue(this)) {
+      startCooldown(this);
+      return;
+    }
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
     const nextStage = STAGES[(curIdx + 1) % STAGES.length];
     this.session.cancelAutoContinue();
@@ -329,6 +323,7 @@ export class GrandTourGame {
 
   skipWarmup() {
     if (this.phase === 'warmup') this._finishWarmup(true);
+    else finishCooldown(this);
   }
 
   _finishWarmup(skipped) {
@@ -395,7 +390,7 @@ export class GrandTourGame {
     this.rehitAchieved = 0;
     this.rehitPeakAvgRpm = 0;
     this.rehitOvercharge = false;
-    this.rehitTriggers = rehitTriggerDistances(this.course.totalLength * stg.laps, stg.mechanics.rehitSprints);
+    this.rehitTriggers = stg.sprintsM;
     this.rehitNextTriggerDist = this.rehitTriggers[0] ?? Infinity;
 
     startBoosts(this);
@@ -408,17 +403,7 @@ export class GrandTourGame {
     this._cruiseRpmSamples = 0;
     this.minFps = 60;
 
-    // Head starts grow with the course: the rider's edge over the field builds up per metre.
-    const starts = [260, 190, 130, 80, 35].map((m) => m * (stg.courseStretch || 1));
-    const base = this.profile.rpmBase || 74;
-    const offsets = stg.rivalBaseOffset || [-8, -4, 0, 4, 8];
-    this.rivals.forEach((r, i) => {
-      r.distanceM = starts[i];
-      r.baseRpm = Math.max(55, base + offsets[offsets.length - 1 - i]);
-      r.passed = false;
-      r.speedMs = CRUISE_WORLD_SPEED * 0.6;
-      r.name = i === 0 && stg.mechanics.bossDuel ? '👑 APEX BOSS' : ['領先王 #1', '爬坡王 #2', '衝刺王 #3', '巡航手 #4', '破風手 #5'][i];
-    });
+    startRivals(this);
 
     for (const r of this.energyRings) r.collected = false;
     for (const p of this.boostPads) p.cooldown = 0;
@@ -433,6 +418,9 @@ export class GrandTourGame {
       activeCollapse: null, state: 'running', failReason: null,
     };
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
+    this.recovery = false;
+    this.cooledDown = false;
+    startFatigueAssist(this);
     startPowerUps(this);
     startScoreRecord(this);
     startFinalStretch(this);
@@ -590,7 +578,8 @@ export class GrandTourGame {
     const roadFrame = this.course.sampleAtDistance(lapDistM);
     const seg = roadFrame.segment;
 
-    if (seg.id !== this.lastSegId) {
+    this.recovery = Boolean(seg.recovery);
+    if (!this.recovery && seg.id !== this.lastSegId) {
       const prevId = this.lastSegId;
       this.lastSegId = seg.id;
       if (prevId.includes('kom') || prevId.includes('hill')) {
@@ -623,7 +612,8 @@ export class GrandTourGame {
     const mapOut = this.mapper.step({ rpmCtrl: effectiveRpm, dt, targetBand: activeBand });
     this.inTargetBand = mapOut.inTargetBandEffective;
 
-    stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
+    if (this.recovery) restFever(this);
+    else stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
 
     if (!this.rehitActive && effectiveRpm >= 45 && effectiveRpm <= 120) {
       this._cruiseRpmSum += effectiveRpm;
@@ -635,69 +625,21 @@ export class GrandTourGame {
     stepNitro(this, dt, this.kickers.runupU ?? 0);
 
     // 4. AI Rivals + Drafting Slingshot!
-    let nearestAheadM = Infinity;
-    let draftNow = false;
-    let targetLane = 0;
-
-    for (const r of this.rivals) {
-      const rFrame = this.course.sampleAtDistance(r.distanceM);
-      // Boss adapts slightly to stay competitive for thrilling duels!
-      let rivalRpm = r.baseRpm;
-      if (r.isBoss && this.currentStage.mechanics.bossDuel) {
-        const diff = this.totalDistanceM - r.distanceM;
-        if (diff > 35) rivalRpm += 5;
-        else if (diff < -95) rivalRpm -= 4;
-      }
-      const rTarget = targetWorldSpeed(rivalRpm / (this.profile.rpmBase || 74), rFrame.grade) * RIVAL_PACE;
-      r.speedMs += (rTarget - r.speedMs) * Math.min(1, dt / 1.5);
-      r.distanceM += r.speedMs * dt;
-
-      const gap = r.distanceM - this.totalDistanceM;
-      if (gap > 0 && gap < nearestAheadM) nearestAheadM = gap;
-      if (gap > 4 && gap < 28) draftNow = true;
-
-      if (Math.abs(gap) < 12 && Math.abs(this.laneOffset - r.laneOffset) < 1.6) {
-        targetLane = r.laneOffset > 0 ? -1.5 : 1.5;
-      }
-
-      if (!r.passed && this.totalDistanceM > r.distanceM + 2.0) {
-        r.passed = true;
-        this.overtakes++;
-        this.score += (r.isBoss ? 1200 : 400) * this.feverTier;
-        grantBoost(this, 1.4);
-        playFeedback(this, r.isBoss ? 'overtake_boss' : 'overtake', r.isBoss ? '👑 超越 BOSS！' : '💨 超車！');
-      } else if (r.passed && this.totalDistanceM < r.distanceM - 4.0) {
-        r.passed = false;
-      }
-    }
-
-    this.drafting = draftNow;
-    if (this.drafting && this.currentStage.mechanics.slingshotDraft) {
-      this.draftCharge = Math.min(1, this.draftCharge + dt / SLINGSHOT_CHARGE_SEC);
-      if (this.draftCharge >= 1) {
-        this.draftCharge = 0;
-        grantBoost(this, 3.2);
-        this.score += 800 * this.feverTier;
-        playFeedback(this, 'slingshot', '⚡ 尾流彈射！');
-      }
-    } else {
-      this.draftCharge = Math.max(0, this.draftCharge - dt * 0.35);
-    }
-
-    this.laneOffset += (targetLane - this.laneOffset) * Math.min(1, dt * 4.5);
+    const nearestAheadM = stepRivals(this, dt);
 
     // 5. Player speed from effort (personal RPM_base); mud is handled by the parkour engine
     // Effort speed keeps integrating while failing/rewinding, so after a rewind the rider is
     // instantly back at the speed their current cadence earns (no slow re-acceleration).
     const phys = this.effort.step({
-      rpm: effectiveRpm,
-      rpmBase: this.profile.rpmBase || 74,
+      rpm: this.recovery ? recoveryDriveRpm(effectiveRpm, base) : effectiveRpm,
+      rpmBase: base,
       grade: roadFrame.grade,
       drafting: this.drafting,
       feverTier: this.feverTier,
       dt,
     });
-    this.watts = phys.watts;
+    const effortU = effectiveRpm / Math.max(45, base);
+    this.watts = estimateWatts(effortU);
 
     // Boosts scale effort speed instead of adding a flat bonus, so they reward pedalling.
     const boostMult = boostMultiplier(this.boostTimer, this.nitroTimer);
@@ -719,7 +661,8 @@ export class GrandTourGame {
     } else {
       this.totalDistanceM = pkRes.distanceM;
     }
-    stepKickers(this, dt, phys.u);
+    stepKickers(this, dt, effortU);
+    stepFatigueAssist(this, dt, effortU);
     this.speedMs = Math.max(0, this.worldSpeedMs / WORLD_SPEED_SCALE);
     stepRideEvents(this, dt, roadFrame.grade);
     stepPace(this);
@@ -793,7 +736,7 @@ export class GrandTourGame {
       intensity: Math.min(1, this.worldSpeedMs / 34),
       steadiness: snap.steadiness,
       fever: this.feverTier >= 3 || this.nitroTimer > 0 || this.rehitActive,
-      oasis: false,
+      oasis: this.recovery,
     });
 
     this._sparkAccum += dt;
@@ -807,7 +750,7 @@ export class GrandTourGame {
     }
 
     this.prompts.step(dt);
-    stepPowerUps(this, dt);
+    stepPowerUps(this, this.recovery ? 0 : dt); // a power is not used up while resting
     stepScoreRecord(this);
     stepFinalStretch(this);
     const completedLaps = Math.floor(this.totalDistanceM / this.course.totalLength);
@@ -999,6 +942,8 @@ export class GrandTourGame {
       if (ac.fire) this.advanceToNextStageAndPlay();
     } else if (this.phase === 'warmup') {
       this._stepWarmup(dt, snap);
+    } else if (this.phase === 'cooldown') {
+      stepCooldown(this, dt, snap);
     } else if (this.phase === 'playing') {
       this.session.tickRiding(dt);
       const res = this._stepRace(dt, snap);
@@ -1038,7 +983,7 @@ export class GrandTourGame {
       nitroActive: this.nitroTimer > 0,
       boostTimer: this.boostTimer,
       feverTier: this.feverTier,
-      rivals: this.phase === 'warmup' ? [] : this.rivals,
+      rivals: this.phase === 'warmup' || this.phase === 'cooldown' ? [] : this.rivals,
     });
 
     if (!this.pacer.hudDue(nowMs)) return;

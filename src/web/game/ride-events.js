@@ -53,6 +53,7 @@ export const CHASE_THEMES = Object.freeze({
 
 const START_CLEAR_M = 140;
 const CHASE_EARLIEST_M = 450;
+const CHASE_JITTER_M = 15;
 const FINISH_CLEAR_M = 120;
 // Each obstacle's and gate's own cue stretch stays free of other demands.
 const HAZARD_BEFORE_M = TELEGRAPH_RANGE_M + 10;
@@ -86,8 +87,8 @@ export function sprintIntervals(sprintStarts = []) {
   return sprintStarts.map((s) => [s - SPRINT_LEAD_M, s + SPRINT_SPAN_M]);
 }
 
-/** Road stretches already taken by obstacles, gates, start and finish, over the whole race. */
-export function blockedIntervals({ hazards = [], gateDistances = [], lapLen, laps = 1 }) {
+/** Road stretches already taken by obstacles, gates, recovery, start and finish, over the whole race. */
+export function blockedIntervals({ hazards = [], gateDistances = [], recovery = [], lapLen, laps = 1 }) {
   const out = [[0, START_CLEAR_M], [lapLen * laps - FINISH_CLEAR_M, lapLen * laps]];
   for (let lap = 0; lap < laps; lap++) {
     const o = lap * lapLen;
@@ -96,6 +97,7 @@ export function blockedIntervals({ hazards = [], gateDistances = [], lapLen, lap
       out.push([o + h.startM - HAZARD_BEFORE_M, o + end + HAZARD_AFTER_M]);
     }
     for (const g of gateDistances) out.push([o + g - GATE_BEFORE_M, o + g + GATE_AFTER_M]);
+    for (const [a, b] of recovery) out.push([o + a, o + b]);
   }
   return out;
 }
@@ -127,10 +129,10 @@ function pickKind(rand) {
  * Plan one ride. Chases first (they need the longest free stretches), then pickups fill the
  * remaining free road, spaced by a random gap so their rhythm is not predictable.
  */
-export function planRideEvents({ stageId, hazards, gateDistances, sprintStarts = [], lapLen, laps = 1, seed, chaseCount = 0 }) {
+export function planRideEvents({ stageId, hazards, gateDistances, recovery = [], sprintStarts = [], lapLen, laps = 1, seed, chaseCount = 0 }) {
   const rand = mulberry32(seed);
   const raceLen = lapLen * laps;
-  const blocked = blockedIntervals({ hazards, gateDistances, lapLen, laps });
+  const blocked = blockedIntervals({ hazards, gateDistances, recovery, lapLen, laps });
   const theme = CHASE_THEMES[stageId] || { icon: '⚠️', name: '追兵' };
 
   const chases = [];
@@ -140,7 +142,10 @@ export function planRideEvents({ stageId, hazards, gateDistances, sprintStarts =
     const fits = freeWindows(blocked, CHASE_EARLIEST_M, raceLen).filter(([a, b]) => b - a >= need);
     if (fits.length === 0) break;
     const [a, b] = fits[Math.floor(rand() * fits.length)];
-    const startM = a + CHASE_WARN_M + rand() * (b - a - need);
+    // At one end of the window, so the rest of it stays in one piece, long enough for a pickup.
+    const slack = b - a - need;
+    const jitter = rand() * Math.min(slack, CHASE_JITTER_M);
+    const startM = a + CHASE_WARN_M + (rand() < 0.5 ? jitter : slack - jitter);
     const chase = { id: `chase${i}`, startM, endM: startM + CHASE_LEN_M, ...theme };
     chases.push(chase);
     blocked.push([startM - CHASE_WARN_M, chase.endM + HAZARD_AFTER_M]);
@@ -185,17 +190,18 @@ export class RideEvents {
    *   running: false while an obstacle fail/rewind is playing; timers and the pursuer hold.
    *   useShield: called when the pursuer reaches the rider; true if a shield took the hit, which
    *   then neither counts as a catch nor can end the chase.
+   *   ease: share of a pickup's effort asked of a tired rider (fatigue-assist.js).
    *   mods: the rider's lasting speed modifiers. Pickup timers and the pursuer use the same
    *   ones, so the goals stay cadence goals instead of getting easier as FEVER stacks up.
    */
-  step({ distanceM, worldSpeedMs, grade = 0, dt, running, mods = {}, useShield = () => false }) {
+  step({ distanceM, worldSpeedMs, grade = 0, dt, running, mods = {}, ease = 1, useShield = () => false }) {
     const events = [];
     if (!running) return events;
 
     for (const p of this.pickups) {
       if (p.state === 'pending' && distanceM >= p.spawnAtM && distanceM < p.atM) {
         const k = PICKUP_KINDS[p.kind];
-        p.lifetimeSec = (p.atM - distanceM) / targetWorldSpeed(k.effort, grade, mods);
+        p.lifetimeSec = (p.atM - distanceM) / targetWorldSpeed(k.effort * ease, grade, mods);
         p.remainingSec = p.lifetimeSec;
         p.state = 'active';
         events.push({ type: 'pickup_spawn', pickup: p });

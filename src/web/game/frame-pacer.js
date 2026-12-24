@@ -9,7 +9,7 @@
  */
 
 /** Phases with a rider pedalling: every frame the screen offers. */
-const RIDING_PHASES = new Set(['playing', 'warmup']);
+const RIDING_PHASES = new Set(['playing', 'warmup', 'cooldown']);
 /** Phases with no one riding. A phase in neither set is an error, not a guess. */
 const IDLE_PHASES = new Set(['loading', 'title', 'ready', 'paused', 'finished']);
 export const IDLE_FPS = 20;

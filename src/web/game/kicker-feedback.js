@@ -5,6 +5,7 @@
 import { KickerRun, planKickers } from './kicker-jumps.js';
 import { comboMultiplier, noteCombo } from './ride-events-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
+import { recoveryIntervals } from './course-plan.js';
 import { grantBoost } from './earned-boosts.js';
 
 const REWARD = { air: 150, big: 400 };
@@ -16,6 +17,7 @@ export function startKickers(game) {
   game.kickers = new KickerRun(planKickers({
     hazards: game.currentStage.parkourHazards || [],
     gateDistances: (game.cadenceGates || []).map((g) => g.distanceM),
+    recovery: recoveryIntervals(game.currentStage),
     padDistances: (game.boostPads || []).map((p) => p.distanceM),
     lapLen: L,
   }));

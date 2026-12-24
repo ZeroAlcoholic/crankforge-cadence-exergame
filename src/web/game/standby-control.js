@@ -64,8 +64,8 @@ function wake(game) {
 
 function restoreAudio(game) {
   game.audio.wake();
-  // Menu screens have menu music; a warm-up carries on with its music; a paused ride stays
+  // Menu screens and the cool-down have menu music; a warm-up carries on with its music; a paused ride stays
   // quiet until pedalling resumes it.
-  if (game.phase === 'title' || game.phase === 'finished' || game.phase === 'ready') game.audio.playMenuMusic();
+  if (game.phase === 'title' || game.phase === 'finished' || game.phase === 'ready' || game.phase === 'cooldown') game.audio.playMenuMusic();
   else if (game.phase === 'warmup') game.audio.start();
 }

@@ -4,6 +4,7 @@
  * calls in; every rule about *when* things happen lives in ride-events.js.
  */
 import { RideEvents, planRideEvents, hashString, PICKUP_KINDS, PURSUER_EFFORT } from './ride-events.js';
+import { recoveryIntervals } from './course-plan.js';
 import { nextPaint, paintById } from './collectibles.js';
 import { playFeedback } from './feedback-catalog.js';
 import { grantBoost } from './earned-boosts.js';
@@ -21,8 +22,8 @@ export function comboMultiplier(combo) {
 }
 
 /** Cadence goal the HUD shows for a pickup kind. */
-export function pickupTargetRpm(kind, rpmBase) {
-  return PICKUP_KINDS[kind].effort * rpmBase;
+export function pickupTargetRpm(kind, rpmBase, ease = 1) {
+  return PICKUP_KINDS[kind].effort * ease * rpmBase;
 }
 
 /**
@@ -32,7 +33,7 @@ export function pickupTargetRpm(kind, rpmBase) {
 export function pickupBand(game, band) {
   const p = game.rideEvents?.activePickup;
   if (!p) return band;
-  const e = PICKUP_KINDS[p.kind].effort;
+  const e = PICKUP_KINDS[p.kind].effort * (game.effortEase ?? 1);
   if (e <= band[0]) return band;
   return [e, Math.max(band[1], e + PICKUP_BAND_WIDTH)];
 }
@@ -46,6 +47,7 @@ export function startRideEvents(game) {
     stageId: stage.id,
     hazards: stage.parkourHazards || [],
     gateDistances: (game.cadenceGates || []).map((g) => g.distanceM),
+    recovery: recoveryIntervals(stage),
     sprintStarts: game.rehitTriggers || [],
     lapLen: game.course.totalLength,
     laps: stage.laps || 1,
@@ -118,6 +120,7 @@ export function stepRideEvents(game, dt, grade) {
     grade,
     dt,
     running: game.parkourOut?.state === 'running',
+    ease: game.effortEase,
     mods: { drafting: game.drafting, feverTier: game.feverTier },
     useShield: () => Boolean(game.powerUps?.consume('shield')),
   });
@@ -195,7 +198,7 @@ export function rideEventsHud(game) {
       distM: Math.max(0, p.atM - game.totalDistanceM),
       remainingSec: p.remainingSec,
       ratio: p.lifetimeSec > 0 ? p.remainingSec / p.lifetimeSec : 0,
-      targetRpm: Math.round(pickupTargetRpm(p.kind, base)),
+      targetRpm: Math.round(pickupTargetRpm(p.kind, base, game.effortEase)),
       reachable: game.worldSpeedMs >= need,
     };
   }

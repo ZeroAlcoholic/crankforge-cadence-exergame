@@ -11,18 +11,18 @@ import { GATE_CUE_M } from '../src/web/game/ride-rules.js';
 import { PAINTS, DEFAULT_PAINT, nextPaint, mergeCollection } from '../src/web/game/collectibles.js';
 import { STAGES, buildStageCourse, stretchStage } from '../src/web/game/stages.js';
 import { targetWorldSpeed } from '../src/web/game/effort-model.js';
-import { rehitTriggerDistances } from '../src/web/game/ride-rules.js';
+import { recoveryIntervals } from '../src/web/game/course-plan.js';
 
 const DT = 1 / 30;
 
 function stageInput(stage, seed) {
   const len = buildStageCourse(stage).totalLength;
-  const n = stage.mechanics.cadenceGates || 2;
   return {
     stageId: stage.id,
     hazards: stage.parkourHazards,
-    gateDistances: Array.from({ length: n }, (_, i) => (len * (i + 1)) / (n + 1)),
-    sprintStarts: rehitTriggerDistances(len * (stage.laps || 1), stage.mechanics.rehitSprints),
+    gateDistances: stage.gatesM,
+    recovery: recoveryIntervals(stage),
+    sprintStarts: stage.sprintsM,
     lapLen: len,
     seed,
     chaseCount: stage.mechanics.chases,

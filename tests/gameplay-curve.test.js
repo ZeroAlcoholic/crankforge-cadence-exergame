@@ -12,7 +12,7 @@ import { buildStageCourse } from '../src/web/game/stages.js';
 import { CadencePipeline } from '../src/web/signal/pipeline.js';
 import { EffortSpeed, targetWorldSpeed } from '../src/web/game/effort-model.js';
 import { ASSIST_AFTER_FAILS } from '../src/web/game/parkour-physics.js';
-import { rehitTriggerDistances, SPRINT_ROOM_M, computeRideGrade } from '../src/web/game/ride-rules.js';
+import { SPRINT_ROOM_M, computeRideGrade } from '../src/web/game/ride-rules.js';
 
 const MAX_MUD_M = 55; // owner 2026-12-18: long mud stretches feel repetitive
 
@@ -32,9 +32,8 @@ for (const stage of STAGES) {
       assert.ok(end < raceM - 20, `${h.id} ends at ${end} m, past the ${raceM.toFixed(0)} m finish`);
       if (h.type === 'mud') assert.ok(h.endM - h.startM <= MAX_MUD_M, `${h.id} mud is ${h.endM - h.startM} m`);
     }
-    const triggers = rehitTriggerDistances(raceM, stage.mechanics.rehitSprints);
-    assert.equal(triggers.length, stage.mechanics.rehitSprints || 0);
-    for (const t of triggers) assert.ok(t + SPRINT_ROOM_M <= raceM + 1e-6, `sprint at ${t} m has no room`);
+    assert.equal(stage.sprintsM.length, stage.mechanics.rehitSprints || 0);
+    for (const t of stage.sprintsM) assert.ok(t + SPRINT_ROOM_M <= raceM + 1e-6, `sprint at ${t} m has no room`);
   });
 
   test(`${stage.id}: baseline rider finishes cleanly mid-pack`, () => {

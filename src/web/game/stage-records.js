@@ -2,7 +2,7 @@
  * Per-stage personal records.
  *
  * A record only means something on the course it was set on, so each record carries the
- * course version (a hash of the stage's geometry, obstacles and laps). When the course
+ * course version (a hash of the stage's geometry, layout, laps and speed rules). When the course
  * changes, the old record is kept for display as "legacy" and a fresh record starts, instead
  * of leaving an old, shorter course's time as an unbeatable target.
  */
@@ -25,8 +25,17 @@ export function currentBestScore(record, version) {
   return record.bestScore || 0;
 }
 
+/**
+ * Raise when a rule changes how fast the same legs go round the same course (boosts, FEVER
+ * speed): a time ridden with more boost would stand for ever.
+ */
+const PACE_RULES = 2;
+
 export function courseVersion(stage) {
-  const key = JSON.stringify({ c: stage.controlPoints, h: stage.parkourHazards, l: stage.laps || 1 });
+  const key = JSON.stringify({
+    c: stage.controlPoints, h: stage.parkourHazards, l: stage.laps || 1,
+    r: stage.recovery, g: stage.gatesM, s: stage.sprintsM, p: PACE_RULES,
+  });
   return hashString(key).toString(36);
 }
 

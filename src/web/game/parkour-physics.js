@@ -99,7 +99,14 @@ export function calibrateRequiredSpeed(baseWorldSpeedMs, multiplier, consecutive
 export class ParkourEngine {
   constructor(hazards = [], { baseWorldSpeedMs = CRUISE_WORLD_SPEED } = {}) {
     this.baseWorldSpeedMs = baseWorldSpeedMs;
+    /** Share of each obstacle's speed asked of a tired rider (fatigue-assist.js). */
+    this.effortEase = 1;
     this.setHazards(hazards);
+  }
+
+  /** What obstacle demands are a multiple of. The high route is a reward and is never eased. */
+  get easedBaseMs() {
+    return this.baseWorldSpeedMs * this.effortEase;
   }
 
   setHazards(hazards) {
@@ -163,7 +170,7 @@ export class ParkourEngine {
     if (!nearest) return null;
 
     const reqSpeed = calibrateRequiredSpeed(
-      this.baseWorldSpeedMs,
+      this.easedBaseMs,
       nearest.speedMult || 1.12,
       nearest.failedCount,
       grade
@@ -378,7 +385,7 @@ export class ParkourEngine {
           this.yOffset = frac * rampH;
         } else if (distanceM >= h.startM && distanceM < h.endM) {
           const gapW = h.endM - h.startM;
-          const reqSpeed = calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.12, h.failedCount, grade);
+          const reqSpeed = calibrateRequiredSpeed(this.easedBaseMs, h.speedMult || 1.12, h.failedCount, grade);
           // The high route is a reward for effort: fail easing and the assist never apply.
           const highSpeed = h.highMult
             ? calibrateRequiredSpeed(this.baseWorldSpeedMs, h.highMult, 0, grade)
@@ -418,7 +425,7 @@ export class ParkourEngine {
 
       if (h.type === 'barrier' && !this.airborne) {
         if (Math.abs(distanceM - h.startM) < 3.4) {
-          const reqSpeed = calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.08, h.failedCount, grade);
+          const reqSpeed = calibrateRequiredSpeed(this.easedBaseMs, h.speedMult || 1.08, h.failedCount, grade);
           if (worldSpeedMs >= reqSpeed) {
             h.broken = true;
             h.cleared = true;
@@ -446,7 +453,7 @@ export class ParkourEngine {
           this.inMud = true;
           this.mudSpeed = stepMudSpeed(this.mudSpeed, worldSpeedMs, h.severity || 3.4, effDt);
           worldSpeedMs = Math.max(0.4, this.mudSpeed);
-          const reqSpeed = calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.0, h.failedCount, grade);
+          const reqSpeed = calibrateRequiredSpeed(this.easedBaseMs, h.speedMult || 1.0, h.failedCount, grade);
           if (worldSpeedMs < reqSpeed * MUD_STUCK_RATIO) {
             this.mudStuckSec += effDt;
             if (this.mudStuckSec >= MUD_STUCK_SEC) {
@@ -471,7 +478,7 @@ export class ParkourEngine {
         if (distanceM >= h.startM && distanceM <= h.endM) {
           this.activeCollapse = h;
           const chaseSpeed =
-            calibrateRequiredSpeed(this.baseWorldSpeedMs, h.speedMult || 1.14, h.failedCount, grade) * 0.94;
+            calibrateRequiredSpeed(this.easedBaseMs, h.speedMult || 1.14, h.failedCount, grade) * 0.94;
           h.collapseFrontM += chaseSpeed * effDt;
           if (h.collapseFrontM >= distanceM - 1.0) {
             this._triggerFail('caught_by_collapse', h, distanceM);

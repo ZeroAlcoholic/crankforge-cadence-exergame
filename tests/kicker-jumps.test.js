@@ -8,6 +8,7 @@ import { blockedIntervals } from '../src/web/game/ride-events.js';
 import {
   planKickers, kickerTier, KickerRun, KICKER_RAMP_M, KICKER_LIP_Y, KICKER_SPACING_M, hoopLeadM,
 } from '../src/web/game/kicker-jumps.js';
+import { recoveryIntervals } from '../src/web/game/course-plan.js';
 import { makeHeadlessGame, rideStage, RIDERS } from './support/headless-race.js';
 
 const DT = 1 / 60;
@@ -19,7 +20,7 @@ function planFor(stage) {
     kickers: game.kickers.kickers,
     blocked: blockedIntervals({
       hazards: stage.parkourHazards, gateDistances: game.cadenceGates.map((g) => g.distanceM),
-      lapLen: game.course.totalLength, laps: 1,
+      recovery: recoveryIntervals(stage), lapLen: game.course.totalLength, laps: 1,
     }),
   };
 }
@@ -28,15 +29,17 @@ for (const stage of STAGES) {
   test(`${stage.id}: kickers fill the free road and never touch obstacles, gates or pads`, () => {
     const { game, kickers, blocked } = planFor(stage);
     // No stretch longer than ~23 s at cruise without a jump, obstacle or gate (each such
-    // stretch ends in an obstacle's run-up, which is itself a cue to speed up).
+    // stretch ends in an obstacle's run-up, which is itself a cue to speed up), except the
+    // recovery stretches, which are empty on purpose.
     const L = game.course.totalLength;
     const marks = [
       ...kickers.map((k) => k.lipM), ...game.cadenceGates.map((g) => g.distanceM),
       ...stage.parkourHazards.filter((h) => !h.lowerOnly).flatMap((h) => [h.startM, h.endM ?? h.startM]), L,
     ].sort((a, b) => a - b);
     let prev = 0;
+    const rest = (a, b) => recoveryIntervals(stage).reduce((s, [x, y]) => s + Math.max(0, Math.min(b, y) - Math.max(a, x)), 0);
     for (const m of marks) {
-      assert.ok(m - prev <= 460, `${stage.id}: ${Math.round(m - prev)} m without a parkour moment before ${Math.round(m)}`);
+      assert.ok(m - prev - rest(prev, m) <= 460, `${stage.id}: ${Math.round(m - prev)} m without a parkour moment before ${Math.round(m)}`);
       prev = m;
     }
     for (const k of kickers) {

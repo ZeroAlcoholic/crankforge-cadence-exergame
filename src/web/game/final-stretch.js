@@ -18,7 +18,8 @@ export function startFinalStretch(game) {
 }
 
 export function stepFinalStretch(game) {
-  if (game._finalStretch) return;
+  // Not into a recovery stretch: the call to push would come just as the rider may breathe.
+  if (game._finalStretch || game.recovery) return;
   const raceLen = game.course.totalLength * game.currentStage.laps;
   if (!inFinalStretch(game.totalDistanceM, raceLen)) return;
   game._finalStretch = true;

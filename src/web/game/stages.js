@@ -11,7 +11,13 @@
 
 import * as THREE from 'three';
 import { buildTrackTable } from './track-table.js';
+import { RECOVERY_SEGMENT, inRecovery } from './course-plan.js';
 
+/**
+ * Lengths here are before COURSE_STRETCH. `recovery` is [start, length]: two stretches a stage
+ * with nothing to answer, each after a hard part; its length is not stretched, like an
+ * obstacle's. `gatesM` and `sprintsM` are where the cadence gates stand and the sprints start.
+ */
 const STAGE_DESIGNS = [
   {
     id: 'alpine_valley',
@@ -21,13 +27,16 @@ const STAGE_DESIGNS = [
     difficulty: '★★☆☆',
     laps: 1,
     parkourHazards: [
-      { id: 's1_b1', type: 'barrier', style: 'wood', name: '🪵 倒木路障', startM: 320, speedMult: 0.9 },
-      { id: 's1_m1', type: 'mud', style: 'mud', name: '🟤 溪谷深泥沼', startM: 680, endM: 725, speedMult: 0.92, severity: 2.8 },
+      { id: 's1_b1', type: 'barrier', style: 'wood', name: '🪵 倒木路障', startM: 281.8, speedMult: 0.9 },
+      { id: 's1_m1', type: 'mud', style: 'mud', name: '🟤 溪谷深泥沼', startM: 365.9, endM: 410.9, speedMult: 0.92, severity: 2.8 },
       { id: 's1_g1', type: 'gap', style: 'wood', name: '🌉 溪谷斷橋飛躍', startM: 1150, endM: 1182, rampLengthM: 18, rampHeightM: 2.4, speedMult: 0.95, highMult: 1.1, hasHighTrack: true, highTrackY: 4.5, highTrackEndM: 1360 },
       { id: 's1_m2', type: 'mud', style: 'mud', name: '🟤 下層懲罰泥沼', startM: 1235, endM: 1275, speedMult: 0.92, severity: 3.3, lowerOnly: true },
-      { id: 's1_b2', type: 'barrier', style: 'wood', name: '🪵 雙重木柵防線', startM: 1680, speedMult: 0.95 },
-      { id: 's1_g2', type: 'gap', style: 'wood', name: '🌉 終點峽谷飛躍', startM: 1820, endM: 1854, rampLengthM: 18, rampHeightM: 2.6, speedMult: 0.98 },
+      { id: 's1_b2', type: 'barrier', style: 'wood', name: '🪵 雙重木柵防線', startM: 1620.5, speedMult: 0.95 },
+      { id: 's1_g2', type: 'gap', style: 'wood', name: '🌉 終點峽谷飛躍', startM: 1836.4, endM: 1870.4, rampLengthM: 18, rampHeightM: 2.6, speedMult: 0.98 },
     ],
+    recovery: [[413.6, 480], [1318.2, 480]],
+    gatesM: [686.4, 1286.4],
+    sprintsM: [1050],
     hdri: 'stage1_alpine.hdr',
     groundTex: 'grass',
     roadRoughness: 0.78,
@@ -45,7 +54,6 @@ const STAGE_DESIGNS = [
     sceneryStyle: 'alpine',
     mechanics: {
       slingshotDraft: true,
-      cadenceGates: 2,
       rehitSprints: 1,
       bossDuel: false,
       chases: 1,
@@ -73,13 +81,16 @@ const STAGE_DESIGNS = [
     difficulty: '★★★☆',
     laps: 1,
     parkourHazards: [
-      { id: 's2_b1', type: 'barrier', style: 'rock', name: '🪨 紅岩落石路障', startM: 300, speedMult: 0.95 },
-      { id: 's2_b2', type: 'barrier', style: 'rock', name: '🪨 雙連發巨岩障', startM: 560, speedMult: 0.98 },
-      { id: 's2_g1', type: 'gap', style: 'wood', name: '🏜️ 紅岩大斷崖', startM: 920, endM: 958, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.0, highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1140 },
-      { id: 's2_m1', type: 'mud', style: 'mud', name: '🟤 下層流沙陷阱', startM: 1010, endM: 1055, speedMult: 0.95, severity: 3.6, lowerOnly: true },
-      { id: 's2_m2', type: 'mud', style: 'mud', name: '🏜️ KOM 陡坡深流沙', startM: 1450, endM: 1500, speedMult: 0.98, severity: 3.4 },
-      { id: 's2_c1', type: 'collapse', style: 'collapse', name: '⚠️ 崩塌紅岩吊橋逃生', startM: 1700, endM: 2000, speedMult: 1.02 },
+      { id: 's2_b1', type: 'barrier', style: 'rock', name: '🪨 紅岩落石路障', startM: 281.8, speedMult: 0.95 },
+      { id: 's2_b2', type: 'barrier', style: 'rock', name: '🪨 雙連發巨岩障', startM: 390.9, speedMult: 0.98 },
+      { id: 's2_g1', type: 'gap', style: 'wood', name: '🏜️ 紅岩大斷崖', startM: 1143.2, endM: 1181.2, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.0, highMult: 1.14, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1363.2 },
+      { id: 's2_m1', type: 'mud', style: 'mud', name: '🟤 下層流沙陷阱', startM: 1233.2, endM: 1278.2, speedMult: 0.95, severity: 3.6, lowerOnly: true },
+      { id: 's2_m2', type: 'mud', style: 'mud', name: '🏜️ KOM 陡坡深流沙', startM: 1625, endM: 1675, speedMult: 0.98, severity: 3.4 },
+      { id: 's2_c1', type: 'collapse', style: 'collapse', name: '⚠️ 崩塌紅岩吊橋逃生', startM: 1872.7, endM: 2172.7, speedMult: 1.02 },
     ],
+    recovery: [[445.5, 480], [1322.7, 480]],
+    gatesM: [431.8, 1284.1, 1668.2, 2050],
+    sprintsM: [1040.9],
     hdri: 'stage2_canyon.hdr',
     groundTex: 'canyon',
     roadRoughness: 0.84,
@@ -97,7 +108,6 @@ const STAGE_DESIGNS = [
     sceneryStyle: 'canyon',
     mechanics: {
       slingshotDraft: true,
-      cadenceGates: 4,
       rehitSprints: 1,
       bossDuel: false,
       chases: 1,
@@ -125,13 +135,16 @@ const STAGE_DESIGNS = [
     difficulty: '★★★★',
     laps: 1,
     parkourHazards: [
-      { id: 's3_b1', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #1', startM: 280, speedMult: 0.98 },
-      { id: 's3_b2', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #2', startM: 470, speedMult: 1.02 },
-      { id: 's3_m1', type: 'mud', style: 'snow', name: '❄️ 極地深雪陷落帶', startM: 760, endM: 810, speedMult: 1.0, severity: 3.7 },
-      { id: 's3_g1', type: 'gap', style: 'wood', name: '❄️ 冰川連跳 #1', startM: 1140, endM: 1176, rampLengthM: 18, rampHeightM: 2.7, speedMult: 1.02 },
-      { id: 's3_g2', type: 'gap', style: 'wood', name: '❄️ 冰川大斷崖 #2', startM: 1420, endM: 1460, rampLengthM: 20, rampHeightM: 3.0, speedMult: 1.05, highMult: 1.18, hasHighTrack: true, highTrackY: 5.0, highTrackEndM: 1650 },
-      { id: 's3_c1', type: 'collapse', style: 'collapse', name: '❄️ 極地雪崩生死追擊', startM: 1720, endM: 2080, speedMult: 1.05 },
+      { id: 's3_b1', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #1', startM: 388.6, speedMult: 0.98 },
+      { id: 's3_b2', type: 'barrier', style: 'ice', name: '🧊 冰晶屏障 #2', startM: 493.2, speedMult: 1.02 },
+      { id: 's3_m1', type: 'mud', style: 'snow', name: '❄️ 極地深雪陷落帶', startM: 577.3, endM: 627.3, speedMult: 1.0, severity: 3.7 },
+      { id: 's3_g1', type: 'gap', style: 'wood', name: '❄️ 冰川連跳 #1', startM: 1311.4, endM: 1347.4, rampLengthM: 18, rampHeightM: 2.7, speedMult: 1.02 },
+      { id: 's3_g2', type: 'gap', style: 'wood', name: '❄️ 冰川大斷崖 #2', startM: 1775, endM: 1815, rampLengthM: 20, rampHeightM: 3.0, speedMult: 1.05, highMult: 1.18, hasHighTrack: true, highTrackY: 5.0, highTrackEndM: 2005 },
+      { id: 's3_c1', type: 'collapse', style: 'collapse', name: '❄️ 極地雪崩生死追擊', startM: 1936.4, endM: 2296.4, speedMult: 1.05 },
     ],
+    recovery: [[650, 480], [1472.7, 480]],
+    gatesM: [636.4, 1368.2, 1909.1],
+    sprintsM: [1209.1, 1818.2],
     hdri: 'stage3_glacier.hdr',
     groundTex: 'snow',
     roadRoughness: 0.42, // Cold icy sheen reflecting the winter HDRI!
@@ -149,7 +162,6 @@ const STAGE_DESIGNS = [
     sceneryStyle: 'glacier',
     mechanics: {
       slingshotDraft: true,
-      cadenceGates: 3,
       rehitSprints: 2, // Full 2×20s REHIT protocol!
       bossDuel: false,
       chases: 1,
@@ -177,11 +189,14 @@ const STAGE_DESIGNS = [
     difficulty: '★★★★★',
     laps: 1,
     parkourHazards: [
-      { id: 's4_b1', type: 'barrier', style: 'neon', name: '⚡ 霓虹能量牆 #1', startM: 350, speedMult: 1.0 },
-      { id: 's4_g1', type: 'gap', style: 'wood', name: '🌃 高架斷橋飛躍', startM: 880, endM: 920, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.05, highMult: 1.2, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1120 },
-      { id: 's4_b2', type: 'barrier', style: 'neon', name: '⚡ 港灣雷射防線', startM: 1480, speedMult: 1.06 },
-      { id: 's4_c1', type: 'collapse', style: 'collapse', name: '🔥 跨海崩塌大橋決戰', startM: 1860, endM: 2260, speedMult: 1.08 },
+      { id: 's4_b1', type: 'barrier', style: 'neon', name: '⚡ 霓虹能量牆 #1', startM: 281.8, speedMult: 1.0 },
+      { id: 's4_g1', type: 'gap', style: 'wood', name: '🌃 高架斷橋飛躍', startM: 1422.7, endM: 1462.7, rampLengthM: 20, rampHeightM: 2.8, speedMult: 1.05, highMult: 1.2, hasHighTrack: true, highTrackY: 4.8, highTrackEndM: 1662.7 },
+      { id: 's4_b2', type: 'barrier', style: 'neon', name: '⚡ 港灣雷射防線', startM: 975, speedMult: 1.06 },
+      { id: 's4_c1', type: 'collapse', style: 'collapse', name: '🔥 跨海崩塌大橋決戰', startM: 1911.4, endM: 2311.4, speedMult: 1.08 },
     ],
+    recovery: [[672.7, 480], [1609.1, 480]],
+    gatesM: [322.7, 1572.7, 2134.1],
+    sprintsM: [1345.5, 1927.3],
     hdri: 'stage4_neon.hdr',
     groundTex: 'urban',
     roadRoughness: 0.22, // Wet midnight asphalt reflecting real Shanghai Bund neon HDRI!
@@ -205,7 +220,6 @@ const STAGE_DESIGNS = [
     sceneryStyle: 'neon_city',
     mechanics: {
       slingshotDraft: true,
-      cadenceGates: 3,
       rehitSprints: 2,
       bossDuel: true, // Apex Boss Pace Car Duel!
       chases: 2,
@@ -262,6 +276,9 @@ export function stretchStage(stage, k) {
   return {
     ...stage,
     courseStretch: k,
+    recovery: (stage.recovery || []).map(([startM, lenM]) => [startM * k, lenM]),
+    gatesM: (stage.gatesM || []).map((m) => m * k),
+    sprintsM: (stage.sprintsM || []).map((m) => m * k),
     controlPoints: stage.controlPoints.map(([x, y, z]) => [x * k, y * k, z * k]),
     parkourHazards: hazards.map((h) => {
       if (!h.lowerOnly) return shiftHazard(h, newStart(h));
@@ -301,7 +318,7 @@ export function buildStageCourse(stageConfig) {
     const horiz = Math.max(0.01, Math.hypot(_t.x, _t.z));
     const grade = _t.y / horiz;
 
-    const seg =
+    const seg = inRecovery(stageConfig, wrapped) ? RECOVERY_SEGMENT :
       stageConfig.segments.find((g) => frac >= g.startFrac && frac < g.endFrac) ||
       stageConfig.segments[0];
 

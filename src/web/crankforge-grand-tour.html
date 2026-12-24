@@ -563,11 +563,11 @@
   <div id="chaseFx"></div>
   <div id="warmPanel" aria-live="polite">
     <div class="warm-head">
-      <span>🔥 暖身</span>
+      <span id="warmTitle">🔥 暖身</span>
       <span class="warm-rpm"><span id="warmRpm">0</span><small>RPM</small></span>
       <span id="warmClock">1:30</span>
     </div>
-    <div class="warm-tip"><span id="warmTip">用舒服、可以一直騎下去的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
+    <div class="warm-tip"><span id="warmTip">用舒服的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
     <div class="warm-track"><div class="warm-fill" id="warmFill"></div></div>
   </div>
   <div id="rewindFx"><div class="rewind-pill">⏪ 再衝一次</div></div>
@@ -717,7 +717,7 @@
   <div class="overlay" id="ovSummary">
     <div class="card">
       <div class="auto-next" id="autoNext">
-        <div id="autoNextText">🚴 繼續踩踏，自動進入下一關</div>
+        <div id="autoNextText">🚴 踩踏就自動繼續</div>
         <div class="auto-next-bar"><div class="auto-next-fill" id="autoNextFill"></div></div>
       </div>
       <div class="grade-hero">
@@ -778,6 +778,7 @@
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
     import { setupFullscreen } from './ui/fullscreen.js';
     import { ScreenWake } from './ui/screen-wake.js';
+    import { nextStepLabel } from './game/cooldown.js';
     import { notify } from './game/prompt-channel.js';
     import { registerOfflineCache } from './offline/register-offline-cache.js';
 
@@ -935,18 +936,29 @@
         $('ovLoading').classList.toggle('visible', phase === 'loading');
         $('ovTitle').classList.toggle('visible', phase === 'title');
         $('ovReady').classList.toggle('visible', phase === 'ready');
-        $('warmPanel').classList.toggle('show', phase === 'warmup');
+        const easyRide = phase === 'warmup' || phase === 'cooldown';
+        $('warmPanel').classList.toggle('show', easyRide);
+        $('warmTitle').textContent = phase === 'cooldown' ? '🍃 收操' : '🔥 暖身';
         $('ovPaused').classList.toggle('visible', phase === 'paused');
         $('ovSummary').classList.toggle('visible', phase === 'finished');
+        if (phase === 'finished') $('btnNextStage').textContent = `➡️ ${nextStepLabel(game)}`;
         $('hud').classList.toggle('visible', phase === 'playing' || phase === 'paused');
-        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' || phase === 'warmup' ? 'inline-block' : 'none';
-        document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused' || phase === 'warmup');
-        $('demoBar').classList.toggle('show', (phase === 'playing' || phase === 'warmup') && game.adapter.mode === 'keyboard');
+        $('btnBackTitle').style.display = phase === 'playing' || phase === 'paused' || easyRide ? 'inline-block' : 'none';
+        document.body.classList.toggle('riding', phase === 'playing' || phase === 'paused' || easyRide);
+        $('demoBar').classList.toggle('show', (phase === 'playing' || easyRide) && game.adapter.mode === 'keyboard');
         screenWake.set(!game.standby.active);
       },
       onStandby(active) {
         $('ovStandby').classList.toggle('visible', active);
         screenWake.set(!active);
+      },
+      onCooldown(c) {
+        $('warmRpm').textContent = Math.round(c.rpm);
+        $('warmClock').textContent = formatClock(c.remainingSec);
+        $('hudSession').textContent = `⏱ ${formatClock(c.sessionSec)}`;
+        $('warmFill').style.width = `${Math.round(c.progress * 100)}%`;
+        $('warmTip').textContent = c.pedaling ? '輕輕踩，越來越慢' : '⏸ 踩踏就繼續';
+        $('btnWarmReconnect').style.display = 'none';
       },
       onWarmup(w) {
         $('warmRpm').textContent = Math.round(w.rpm);
@@ -957,8 +969,8 @@
         $('warmTip').textContent = bleDown
           ? (w.bleReconnecting ? '📡 感測器斷線，自動重連中…' : '📡 藍牙中斷，請按「重連」')
           : w.pedaling
-          ? '用舒服、可以一直騎下去的踏頻，不用衝'
-          : '⏸ 開始踩踏就會繼續暖身';
+          ? '用舒服的踏頻'
+          : '⏸ 踩踏就繼續';
         $('btnWarmReconnect').style.display = bleDown && !w.bleReconnecting ? 'inline-block' : 'none';
       },
       onReadyCranks(n) {
@@ -1095,7 +1107,6 @@
         $('sumSpeed').textContent = `${sum.maxSpeedKmh.toFixed(0)} / ${sum.overtakes}`;
         $('sumGates').textContent = `${sum.gatesCleared} 道`;
         $('sumSprint').textContent = sum.sprintRawAvg > 0 ? `${sum.sprintRawAvg.toFixed(1)} RPM` : '--';
-        $('btnNextStage').textContent = `➡️ 挑戰下一關：${sum.nextStageName}`;
 
         $('sumUnlockTitle').textContent = `下一解鎖：${sum.unlock.nextTitle}`;
         $('sumUnlockRemain').textContent = sum.unlock.remainingKm > 0 ? `還差 ${sum.unlock.remainingKm} km` : '已達成！';
@@ -1136,8 +1147,8 @@
         box.classList.add('show');
         box.classList.toggle('resting', !ac.pedaling);
         $('autoNextText').textContent = ac.pedaling
-          ? `🚴 繼續踩踏 ${Math.ceil(ac.remainingSec)} 秒，自動進入下一關`
-          : '⏸ 休息中：再開始踩踏就自動進入下一關';
+          ? `🚴 再踩 ${Math.ceil(ac.remainingSec)} 秒，自動繼續`
+          : '⏸ 休息中：踩踏就繼續';
         $('autoNextFill').style.width = `${Math.round((1 - ac.remainingSec / AUTO_CONTINUE_SEC) * 100)}%`;
       },
       onStageSwitching(on) {

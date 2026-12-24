@@ -67,10 +67,10 @@ export function kickerArc(tier) {
 /**
  * Lip positions (m along one lap). Candidates sit spread between boost pads, so a pad
  * never lands on a ramp. Without pads the candidates are every KICKER_SPACING_M. A candidate is kept
- * only if its ramp and flight lie on road no obstacle, gate or start/finish uses.
- * @param {{ hazards?: object[], gateDistances?: number[], padDistances?: number[], lapLen: number }} p
+ * only if its ramp and flight lie on road no obstacle, gate, recovery stretch or start/finish uses.
+ * @param {{ hazards?: object[], gateDistances?: number[], recovery?: number[][], padDistances?: number[], lapLen: number }} p
  */
-export function planKickers({ hazards = [], gateDistances = [], padDistances = [], lapLen }) {
+export function planKickers({ hazards = [], gateDistances = [], recovery = [], padDistances = [], lapLen }) {
   if (!(lapLen > 0)) throw new Error(`kicker plan: bad lap length ${lapLen}`);
   const pads = [...padDistances].sort((a, b) => a - b);
   const candidates = [];
@@ -84,7 +84,7 @@ export function planKickers({ hazards = [], gateDistances = [], padDistances = [
   } else {
     for (let s = KICKER_SPACING_M; s < lapLen; s += KICKER_SPACING_M) candidates.push(s);
   }
-  const free = freeWindows(blockedIntervals({ hazards, gateDistances, lapLen, laps: 1 }), 0, lapLen);
+  const free = freeWindows(blockedIntervals({ hazards, gateDistances, recovery, lapLen, laps: 1 }), 0, lapLen);
   const lips = candidates.filter((s) => free.some(([a, b]) => s - KICKER_LEAD_M >= a && s + KICKER_TAIL_M <= b));
   return lips.map((s, i) => ({ id: `k${i}`, lipM: s }));
 }
