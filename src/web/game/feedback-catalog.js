@@ -39,6 +39,7 @@ export const FEEDBACK = Object.freeze({
   slingshot: { level: 'beat', cue: 'slingshot', haptic: 'slingshot', shake: 0.45, burst: 28 },
   overtake: { level: 'beat', cue: 'overtake', sample: 'overtake', haptic: 'overtake', shake: 0.42, burst: 24 },
   overtake_boss: { level: 'peak', cue: 'escape', sample: 'overtake', haptic: 'collapse_escape', shake: 0.6, burst: 36 },
+  rival_attack: { level: 'ambient', cue: 'chase_close', visual: 'a passed car comes back alongside' },
   // Pickups and power-ups
   pickup_spawn: { level: 'ambient', cue: 'pickup_spawn', visual: 'light beam on the road' },
   pickup_shield: { level: 'beat', cue: 'pickup_shield', sample: 'pickup', haptic: 'pickup_collect', burst: 26, visual: 'shield bubble on the car' },
@@ -55,7 +56,7 @@ export const FEEDBACK = Object.freeze({
   chase_escape: { level: 'peak', cue: 'escape', sample: 'escape-cheer', haptic: 'chase_escape', shake: 0.3, burst: 30 },
   chase_survived: { level: 'ambient', cue: 'power_end', visual: 'chase bar closes' },
   // Rhythm and effort
-  fever_up: { level: 'beat', cue: 'fever_up', haptic: 'fever_up', burst: 20 },
+  fever_up: { level: 'ambient', cue: 'fever_up', burst: 20, visual: 'FEVER badge climbs a tier' },
   fever_peak: { level: 'peak', cue: 'fever_up', haptic: 'fever_peak', shake: 0.3, burst: 36, visual: 'FEVER bar counts the peak down' },
   fever_down: { level: 'ambient', cue: 'pickup_miss', visual: 'FEVER badge drops a tier' },
   gate_perfect: { level: 'beat', cue: 'gate_perfect', haptic: 'gate_perfect', shake: 0.4, burst: 26 },

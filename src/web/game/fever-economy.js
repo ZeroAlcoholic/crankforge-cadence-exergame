@@ -67,8 +67,8 @@ export function stepFever(game, { dt, rpm, effortU, running }) {
     game.feverCharge += (dt / FILL_SEC[game.feverTier]) * (inBand ? 1 : 0.5);
     if (game.feverCharge < 1) return;
     raiseFever(game);
-    const peak = game.feverTier === MAX_TIER;
-    playFeedback(game, peak ? 'fever_peak' : 'fever_up', peak ? '🔥 4 倍！衝！' : `🔥 ${game.feverTier} 倍！`);
+    if (game.feverTier === MAX_TIER) playFeedback(game, 'fever_peak', '🔥 4 倍！衝！');
+    else playFeedback(game, 'fever_up');
   } else if (rpm > 10) {
     game.outOfBandSec += dt;
     if (game.outOfBandSec > GRACE_SEC && game.feverTier > 1) {

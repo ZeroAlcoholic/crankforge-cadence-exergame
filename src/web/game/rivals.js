@@ -7,9 +7,10 @@
 import { targetWorldSpeed, CRUISE_WORLD_SPEED } from './effort-model.js';
 import { grantBoost } from './earned-boosts.js';
 import { playFeedback } from './feedback-catalog.js';
+import { startRivalDuels, stepRivalDuels, duelSpeed, notePass } from './rival-duel.js';
 
 /** Rivals ride the same effort curve a little below 1, so a rider at their baseline can reel them in. */
-const RIVAL_PACE = 0.91;
+const RIVAL_PACE = 0.89;
 const SLINGSHOT_CHARGE_SEC = 3;
 const DRAFT_MIN_M = 4;
 const DRAFT_MAX_M = 28;
@@ -25,9 +26,12 @@ export function startRivals(game) {
     r.distanceM = HEAD_START_M[i] * (stage.courseStretch || 1);
     r.baseRpm = Math.max(55, base + offsets[offsets.length - 1 - i]);
     r.passed = false;
+    r.answered = false;
     r.speedMs = CRUISE_WORLD_SPEED * 0.6;
     r.name = i === 0 && stage.mechanics.bossDuel ? '👑 APEX BOSS' : NAMES[i];
   });
+  game.slingshotUsed = false;
+  startRivalDuels(game);
 }
 
 function ownPace(game, r) {
@@ -47,9 +51,10 @@ export function stepRivals(game, dt) {
   let nearestAheadM = Infinity;
   let drafting = false;
   let targetLane = 0;
+  stepRivalDuels(game, dt);
   for (const r of game.rivals) {
-    const target = game.recovery ? game.worldSpeedMs : ownPace(game, r);
-    r.speedMs += (target - r.speedMs) * Math.min(1, dt / (game.recovery ? 0.3 : 1.5));
+    const duel = game.recovery ? game.worldSpeedMs : duelSpeed(game, r);
+    r.speedMs += ((duel ?? ownPace(game, r)) - r.speedMs) * Math.min(1, dt / (duel === null ? 1.5 : 0.3));
     r.distanceM += r.speedMs * dt;
 
     const gap = r.distanceM - game.totalDistanceM;
@@ -59,9 +64,10 @@ export function stepRivals(game, dt) {
 
     if (!r.passed && gap < -2) {
       r.passed = true;
+      notePass(game, r);
       game.overtakes++;
       game.score += (r.isBoss ? 1200 : 400) * game.feverTier;
-      grantBoost(game, 1.4);
+      if (!r.answered) grantBoost(game, 1.4);
       playFeedback(game, r.isBoss ? 'overtake_boss' : 'overtake', r.isBoss ? '👑 超越 BOSS！' : '💨 超車！');
     } else if (r.passed && gap > 4) {
       r.passed = false;
@@ -75,14 +81,16 @@ export function stepRivals(game, dt) {
 function stepSlipstream(game, dt, drafting) {
   game.drafting = drafting;
   if (game.recovery) return; // resting in the slipstream is fine; it does not fire anything
-  if (!drafting || !game.currentStage.mechanics.slingshotDraft) {
+  if (!drafting) game.slingshotUsed = false;
+  if (!drafting || game.slingshotUsed || !game.currentStage.mechanics.slingshotDraft) {
     game.draftCharge = Math.max(0, game.draftCharge - dt * 0.35);
     return;
   }
   game.draftCharge = Math.min(1, game.draftCharge + dt / SLINGSHOT_CHARGE_SEC);
   if (game.draftCharge < 1) return;
   game.draftCharge = 0;
-  grantBoost(game, 3.2);
+  game.slingshotUsed = true; // one shot per tow: to charge again, get out of the slipstream first
+  grantBoost(game, 2.4);
   game.score += 800 * game.feverTier;
   playFeedback(game, 'slingshot', '⚡ 尾流彈射！');
 }

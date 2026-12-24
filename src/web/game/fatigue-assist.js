@@ -8,7 +8,7 @@
  */
 const AVERAGE_TAU_SEC = 45;
 /** Average effort at or above which nothing is eased. */
-const FRESH_EFFORT = 0.97;
+const FRESH_EFFORT = 0.98;
 /** The least an obstacle or item asks, as a share of its normal demand. */
 export const EASE_FLOOR = 0.82;
 

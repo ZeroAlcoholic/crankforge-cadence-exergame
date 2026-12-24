@@ -18,7 +18,6 @@ export const HAPTIC_PATTERNS = Object.freeze({
   sprint_start: [80, 60, 80],
   sprint_done: [40, 40, 40, 40, 140],
   sprint_missed: [150],
-  fever_up: [30, 30, 60],
   fever_peak: [40, 40, 40, 40, 160],
   gate_perfect: [30],
   pickup_collect: [30, 30, 30],
