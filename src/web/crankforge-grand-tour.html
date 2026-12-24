@@ -465,6 +465,16 @@
       margin-bottom: 12px;
     }
 
+    /* This week's ride days, the paints owned and the next milestone, on one line. */
+    .garage-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 18px; margin-bottom: 10px; }
+    .week-dots, .paint-row { display: inline-flex; gap: 5px; }
+    .week-dot { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 800; color: var(--muted); background: rgba(255,255,255,0.08); border: 1px solid transparent; }
+    .week-dot.done { background: var(--green); color: #06281d; }
+    .week-dot.today { border-color: var(--gold); }
+    .paint-dot { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid rgba(255,255,255,0.25); cursor: pointer; }
+    .paint-dot.worn { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    .next-perk { font-size: 12px; font-weight: 700; color: var(--gold); }
+
     /* 4-Stage Real-Asset Selector Grid */
     .stage-grid {
       display: grid;
@@ -545,6 +555,7 @@
       #ovTitle .card h1 { font-size: 20px; margin-bottom: 2px; }
       #ovTitle .sub:first-of-type { display: none; }
       #ovTitle .profile-pill { margin-bottom: 6px; padding: 3px 12px; }
+      #ovTitle .garage-row { margin-bottom: 6px; }
       #ovTitle .stage-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
       #ovTitle .stage-btn { padding: 6px 8px; border-radius: 11px; }
       #ovTitle .stage-desc { display: none; }
@@ -669,6 +680,12 @@
         <span>最高 0 PTS</span>
       </div>
 
+      <div class="garage-row">
+        <span class="week-dots" id="weekDots" aria-label="本週騎乘日"></span>
+        <span class="paint-row" id="paintRow" aria-label="車身塗裝"></span>
+        <span class="next-perk" id="nextPerk"></span>
+      </div>
+
       <div class="stage-grid" id="stageGrid"></div>
 
       <div class="btn-row">
@@ -772,7 +789,9 @@
   <script type="module">
     import { GrandTourGame } from './game/race-game.js';
     import { AUTO_CONTINUE_SEC } from './game/ride-session.js';
-    import { PAINTS } from './game/collectibles.js';
+    import { PAINTS, MILESTONE_PAINTS, paintById } from './game/collectibles.js';
+    import { ownedPaints, perksFor, nextMilestone } from './game/milestones.js';
+    import { weekDots } from './game/ride-week.js';
     import { medalTable, medalInfo } from './game/medal-pace.js';
     import { courseVersion, currentBestScore } from './game/stage-records.js';
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
@@ -871,6 +890,15 @@
       $('chaseFx').style.opacity = chaseHeat.toFixed(2);
     }
 
+    /** Tip line of the warm-up / cool-down panel; a lost sensor comes before anything else. */
+    function showWarmTip(w, tip) {
+      const bleDown = w.mode === 'ble' && !w.bleConnected;
+      $('warmTip').textContent = bleDown
+        ? (w.bleReconnecting ? '📡 自動重連中…' : '📡 請按「重連」')
+        : w.pedaling ? tip : '⏸ 踩踏就繼續';
+      $('btnWarmReconnect').style.display = bleDown && !w.bleReconnecting ? 'inline-block' : 'none';
+    }
+
     function updateCue(h) {
       const el = $('hudCue');
       if (h.cueText !== cueText) {
@@ -904,11 +932,31 @@
       viewport: $('viewport'),
       onLoadingText(msg) { $('loadingText').textContent = msg; },
       onStagesReady(stages, activeId, profile) {
+        const perks = perksFor(profile.totalKm || 0);
         $('titleProfile').innerHTML =
+          (perks.title ? `<span>${perks.title}</span>` : '') +
           `<span>累計 ${(profile.totalKm || 0).toFixed(1)} km</span>` +
           `<span>基準 ${profile.rpmBase || 74} RPM</span>` +
 
-          `<span>⭐ ${profile.challengeStars || 0} · 🏅 ${profile.medals || 0} · 🚩 ${profile.flags || 0} · 🎨 ${(profile.paintsUnlocked || ['crimson']).length}/${PAINTS.length}</span>`;
+          `<span>⭐ ${profile.challengeStars || 0} · 🏅 ${profile.medals || 0} · 🚩 ${profile.flags || 0} · 🎨 ${ownedPaints(profile).length}/${PAINTS.length + MILESTONE_PAINTS.length}</span>`;
+        $('weekDots').innerHTML = weekDots(profile.rideDays, new Date())
+          .map((d) => `<span class="week-dot${d.done ? ' done' : ''}${d.today ? ' today' : ''}">${d.done ? '✓' : d.label}</span>`).join('');
+        const next = nextMilestone(profile.totalKm || 0);
+        $('nextPerk').textContent = next.remainingKm > 0 ? `${next.nextTitle} 還差 ${next.remainingKm} km` : next.nextTitle;
+        const row = $('paintRow');
+        row.innerHTML = '';
+        const worn = paintById(profile.carPaint).id;
+        for (const p of ownedPaints(profile)) {
+          const b = document.createElement('button');
+          b.className = `paint-dot${p.id === worn ? ' worn' : ''}`;
+          b.style.background = `#${p.color.toString(16).padStart(6, '0')}`;
+          b.setAttribute('aria-label', `塗裝 ${p.name}`);
+          b.addEventListener('click', async () => {
+            await game.choosePaint(p.id);
+            row.querySelectorAll('.paint-dot').forEach((x) => x.classList.toggle('worn', x === b));
+          });
+          row.appendChild(b);
+        }
 
         const grid = $('stageGrid');
         grid.innerHTML = '';
@@ -957,21 +1005,14 @@
         $('warmClock').textContent = formatClock(c.remainingSec);
         $('hudSession').textContent = `⏱ ${formatClock(c.sessionSec)}`;
         $('warmFill').style.width = `${Math.round(c.progress * 100)}%`;
-        $('warmTip').textContent = c.pedaling ? '輕輕踩，越來越慢' : '⏸ 踩踏就繼續';
-        $('btnWarmReconnect').style.display = 'none';
+        showWarmTip(c, '輕輕踩，越來越慢');
       },
       onWarmup(w) {
         $('warmRpm').textContent = Math.round(w.rpm);
         $('warmClock').textContent = formatClock(w.remainingSec);
         $('hudSession').textContent = `⏱ ${formatClock(w.sessionSec)}`;
         $('warmFill').style.width = `${Math.round(w.progress * 100)}%`;
-        const bleDown = w.mode === 'ble' && !w.bleConnected;
-        $('warmTip').textContent = bleDown
-          ? (w.bleReconnecting ? '📡 感測器斷線，自動重連中…' : '📡 藍牙中斷，請按「重連」')
-          : w.pedaling
-          ? '用舒服的踏頻'
-          : '⏸ 踩踏就繼續';
-        $('btnWarmReconnect').style.display = bleDown && !w.bleReconnecting ? 'inline-block' : 'none';
+        showWarmTip(w, '用舒服的踏頻');
       },
       onReadyCranks(n) {
         $('dot1').classList.toggle('filled', n >= 1);
@@ -1108,7 +1149,7 @@
         $('sumGates').textContent = `${sum.gatesCleared} 道`;
         $('sumSprint').textContent = sum.sprintRawAvg > 0 ? `${sum.sprintRawAvg.toFixed(1)} RPM` : '--';
 
-        $('sumUnlockTitle').textContent = `下一解鎖：${sum.unlock.nextTitle}`;
+        $('sumUnlockTitle').textContent = sum.unlock.earned.length ? `🎁 解鎖了 ${sum.unlock.earned.join('、')}` : `下一解鎖：${sum.unlock.nextTitle}`;
         $('sumUnlockRemain').textContent = sum.unlock.remainingKm > 0 ? `還差 ${sum.unlock.remainingKm} km` : '已達成！';
         $('sumUnlockFill').style.width = `${sum.unlock.pct}%`;
         drawSparkline($('sparkCanvas'), sum.sparkline);

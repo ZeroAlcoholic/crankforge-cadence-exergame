@@ -118,3 +118,29 @@ test('the assist lowers the normal obstacle demand but not the high route', () =
   assert.ok(Math.abs(eased.reqSpeedMs - full.reqSpeedMs * 0.85) < 1e-9);
   assert.equal(eased.highSpeedMs, full.highSpeedMs);
 });
+
+test('following the recovery call does not lower the measured cruise cadence; a sprint is over before the rest', () => {
+  for (const stage of STAGES) {
+    const { game } = makeHeadlessGame(stage, 74);
+    let overlap = 0;
+    for (let i = 0; i < 60 * 400 && game.phase === 'playing'; i++) {
+      const rpm = game.recovery ? 50 : game.rehitActive ? 111 : 74;
+      game._stepRace(DT, { rpmCtrl: rpm, rpmHud: rpm });
+      if (game.recovery && game.rehitActive) overlap += 1;
+    }
+    assert.ok(game._cruiseRpmSamples > 0);
+    const mean = game._cruiseRpmSum / game._cruiseRpmSamples;
+    assert.ok(mean > 73.5, `${stage.id}: cruise mean ${mean.toFixed(1)}`);
+    assert.equal(overlap, 0);
+  }
+});
+
+test('the cool-down panel is told when the sensor is lost', () => {
+  const game = finishedOn(STAGES.at(-1));
+  startCooldown(game);
+  let shown = null;
+  game.ui = { onCooldown: (c) => { shown = c; } };
+  game.adapter = { mode: 'ble', bleConnected: false, reconnecting: false };
+  stepCooldown(game, DT, { rpmCtrl: 0, rpmHud: 0 });
+  assert.deepEqual([shown.mode, shown.bleConnected, shown.bleReconnecting], ['ble', false, false]);
+});

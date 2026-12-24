@@ -8,6 +8,7 @@
  */
 
 import { mergeCollection } from '../game/collectibles.js';
+import { addRideDay } from '../game/ride-week.js';
 import { updateStageRecord, topRidesForStage } from '../game/stage-records.js';
 
 const DB_NAME = 'crankforge_db';
@@ -26,6 +27,7 @@ const DEFAULT_PROFILE = {
   bestKmh: 0,
   wantAgainYes: 0,
   lastRideAt: null,
+  rideDays: [], // local days with a real ride, the last two weeks (ride-week.js)
   stageRecords: {}, // { [stageId]: { bestGrade, bestScore, bestSec, clears } }
 };
 
@@ -144,6 +146,7 @@ export class CrankforgeStore {
       challengeStars: (profile.challengeStars || 0) + (entry.simulated ? 0 : entry.challengeStars || 0),
       bestKmh: entry.simulated ? profile.bestKmh || 0 : Math.max(profile.bestKmh || 0, entry.maxSpeedKmh || 0),
       lastRideAt: entry.at,
+      rideDays: entry.simulated ? profile.rideDays || [] : addRideDay(profile.rideDays, new Date(entry.at)),
       stageRecords,
       ...(entry.collect ? mergeCollection(profile, entry.collect) : {}),
     };
@@ -223,35 +226,4 @@ export class CrankforgeStore {
     }
     return JSON.stringify({ exportedAt: new Date().toISOString(), profile, rides }, null, 2);
   }
-}
-
-/**
- * Compute next Zeigarnik unlock milestone from cumulative km.
- */
-export function getUnlockMilestone(totalKm) {
-  const milestones = [
-    { km: 5, title: '🌅 黃金海岸塗裝' },
-    { km: 15, title: '🌌 暮光霓虹超跑' },
-    { km: 35, title: '🏔️ 阿爾卑斯 KOM 冠軍徽章' },
-    { km: 75, title: '⚡ 傳奇光輪引擎' },
-    { km: 150, title: '👑 CRANKFORGE 環法大師' },
-  ];
-  for (const m of milestones) {
-    if (totalKm < m.km) {
-      return {
-        nextTitle: m.title,
-        targetKm: m.km,
-        currentKm: totalKm,
-        pct: Math.min(100, Math.round((totalKm / m.km) * 100)),
-        remainingKm: Math.max(0, Number((m.km - totalKm).toFixed(1))),
-      };
-    }
-  }
-  return {
-    nextTitle: '👑 全里程解鎖達成',
-    targetKm: totalKm,
-    currentKm: totalKm,
-    pct: 100,
-    remainingKm: 0,
-  };
 }

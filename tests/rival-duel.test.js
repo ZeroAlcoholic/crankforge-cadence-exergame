@@ -82,3 +82,36 @@ test('one tow gives one slingshot', () => {
   }
   assert.equal(shots, 1);
 });
+
+test('after a counter-attack the road stays quiet, whoever is passed next', () => {
+  const game = justBehindLast();
+  game.course = { ...game.course, totalLength: 1e6 };
+  let endedAt = null;
+  let startedAt = null;
+  let t = 0;
+  let stage = 'none';
+  cruise(game, 200, 24, () => {
+    t += DT;
+    const s = game.duel.stage;
+    if (stage === 'hold' && s === 'none' && endedAt === null) {
+      endedAt = t;
+      const next = game.rivals.find((r) => !r.answered);
+      next.passed = false;
+      next.distanceM = game.totalDistanceM - 3; // passed the moment the duel is over
+    }
+    if (stage === 'waiting' && s === 'attack' && endedAt !== null) startedAt ??= t;
+    stage = s;
+  });
+  assert.ok(endedAt !== null && startedAt !== null, 'two counter-attacks took place');
+  assert.ok(startedAt - endedAt >= 13.9, `${(startedAt - endedAt).toFixed(1)} s apart`);
+});
+
+test('a rider set back behind the passed rival gets no counter-attack, and none is used up', () => {
+  const game = justBehindLast();
+  cruise(game, 1, 40);
+  assert.equal(game.duel.stage, 'waiting');
+  game.totalDistanceM -= 70; // an obstacle fail rewinds the rider
+  cruise(game, 6, 18);
+  assert.equal(game.duel.count, 0);
+  assert.ok(game.rivals.every((r) => !r.answered));
+});

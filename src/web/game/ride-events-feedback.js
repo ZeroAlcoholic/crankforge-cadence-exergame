@@ -101,10 +101,13 @@ function onPickupCollect(game, p) {
     game.nitroGauge = Math.min(1, (game.nitroGauge || 0) + NITRO_GAUGE_GAIN);
     const unlocked = [...(game.profile.paintsUnlocked || []), ...game.haul.paintsUnlocked];
     const { paint, isNew } = nextPaint(unlocked, game.carPaint);
-    game.carPaint = paint.id;
     game.haul.paints += 1;
-    if (isNew) game.haul.paintsUnlocked.push(paint.id);
-    game.renderer.setCarPaint?.(paint.color);
+    // Only a new paint goes on the car: one the rider has chosen stays on.
+    if (isNew) {
+      game.carPaint = paint.id;
+      game.haul.paintsUnlocked.push(paint.id);
+      game.renderer.setCarPaint?.(paint.color);
+    }
     playFeedback(game, key, isNew ? '🎨 新塗裝！' : '🚀 氮氣充能！');
   }
 }

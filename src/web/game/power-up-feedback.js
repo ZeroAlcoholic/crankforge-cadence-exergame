@@ -3,10 +3,12 @@
  * an obstacle fail, and the HUD/renderer view. race-game.js only calls in.
  */
 import { PowerUps, doubleScoreStep } from './power-ups.js';
+import { perksFor } from './milestones.js';
 import { playFeedback } from './feedback-catalog.js';
 
 export function startPowerUps(game) {
   game.powerUps = new PowerUps();
+  if (perksFor(game.profile.totalKm || 0).shield) game.powerUps.grant('shield');
   game.renderer.resetPowerUpFx?.();
   game._scoreMark = game.score;
 }

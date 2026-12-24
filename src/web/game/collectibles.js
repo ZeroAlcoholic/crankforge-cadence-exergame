@@ -15,8 +15,16 @@ export const PAINTS = Object.freeze([
 ]);
 export const DEFAULT_PAINT = PAINTS[0].id;
 
+/** Paints that distance earns (milestones.js); pickups never give them. */
+export const MILESTONE_PAINTS = Object.freeze([
+  Object.freeze({ id: 'coast', name: '黃金海岸', color: 0xffb347 }),
+  Object.freeze({ id: 'dusk', name: '暮光霓虹', color: 0xd946ef }),
+  Object.freeze({ id: 'master', name: '環法大師', color: 0xffe08a }),
+]);
+const ALL_PAINTS = [...PAINTS, ...MILESTONE_PAINTS];
+
 export function paintById(id) {
-  return PAINTS.find((p) => p.id === id) || PAINTS[0];
+  return ALL_PAINTS.find((p) => p.id === id) || PAINTS[0];
 }
 
 /**
@@ -41,7 +49,7 @@ export function mergeCollection(profile, haul) {
   const unlocked = new Set([DEFAULT_PAINT, ...(profile.paintsUnlocked || []), ...(haul.paintsUnlocked || [])]);
   return {
     paintsUnlocked: PAINTS.map((p) => p.id).filter((id) => unlocked.has(id)),
-    carPaint: haul.carPaint && known.has(haul.carPaint) ? haul.carPaint : profile.carPaint || DEFAULT_PAINT,
+    carPaint: ALL_PAINTS.some((p) => p.id === haul.carPaint) ? haul.carPaint : profile.carPaint || DEFAULT_PAINT,
     medals: (profile.medals || 0) + (haul.medals || 0),
     flags: (profile.flags || 0) + (haul.flags || 0),
   };

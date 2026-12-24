@@ -34,7 +34,7 @@ export function notePass(game, rival) {
   else if (d.stage === 'none' && d.count < MAX_DUELS && !rival.answered) {
     d.rival = rival;
     d.stage = 'waiting';
-    d.timer = ANSWER_AFTER_SEC;
+    d.timer = Math.max(d.timer, ANSWER_AFTER_SEC); // what is left of the quiet road counts
   }
 }
 
@@ -68,7 +68,8 @@ export function stepRivalDuels(game, dt) {
   if (!d.rival) return;
   const gap = d.rival.distanceM - game.totalDistanceM;
   if (d.stage === 'waiting') {
-    if (gap < -LOST_GAP_M) endDuel(d);
+    // Ahead already (the rider was set back by an obstacle): there is no place to retake.
+    if (gap < -LOST_GAP_M || gap > 0) endDuel(d);
     else if (d.timer === 0 && mayAttack(game)) {
       d.stage = 'attack';
       d.count += 1;

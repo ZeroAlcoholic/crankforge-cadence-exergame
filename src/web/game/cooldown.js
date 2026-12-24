@@ -41,6 +41,11 @@ export function startCooldown(game) {
   game.ui.onPhaseChange('cooldown');
 }
 
+/** Sensor link as the panel shared by warm-up and cool-down shows it. */
+export function linkState(adapter) {
+  return { mode: adapter.mode, bleConnected: adapter.bleConnected, bleReconnecting: adapter.reconnecting };
+}
+
 /** Only pedalling counts down, as in the warm-up. */
 export function stepCooldown(game, dt, snap) {
   const rpm = snap.rpmCtrl || 0;
@@ -59,6 +64,7 @@ export function stepCooldown(game, dt, snap) {
     remainingSec: Math.max(0, game.cooldownLeftSec),
     progress: Math.min(1, 1 - game.cooldownLeftSec / COOLDOWN_SEC),
     sessionSec: game.session.activeSec,
+    ...linkState(game.adapter),
   });
   if (game.cooldownLeftSec <= 0) finishCooldown(game);
 }

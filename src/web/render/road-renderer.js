@@ -1202,6 +1202,11 @@ export class RoadWorldRenderer {
   }
 
   /** Body colour of the player's car; kept for a car that is built later. */
+  /** @param {string|null} name earned flame palette, or null for the ordinary fire */
+  setFlamePalette(name) {
+    this.exhaust.setBoostPalette(name || 'fire');
+  }
+
   setCarPaint(hex) {
     this._carPaintColor = hex;
     this.playerBodyMat?.color.setHex(hex);

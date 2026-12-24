@@ -90,6 +90,7 @@ const FRAG = /* glsl */ `
 
 const PALETTE = {
   fire: { hot: 0xfff2c4, mid: 0xff9a2e, tip: 0xc2310c },
+  violet: { hot: 0xfdf4ff, mid: 0xc026d3, tip: 0x4c1d95 },
   nitro: { hot: 0xeaf6ff, mid: 0x60a5fa, tip: 0x1e3a8a },
 };
 
@@ -134,6 +135,13 @@ export class ExhaustFlames {
       return g;
     });
     this._palette = null;
+    this.boostPalette = 'fire';
+  }
+
+  /** Colour of an ordinary boost; NITRO keeps its blue so it still stands out. */
+  setBoostPalette(name) {
+    if (!PALETTE[name]) throw new Error(`exhaust: no flame palette "${name}"`);
+    this.boostPalette = name;
   }
 
   _setPalette(name) {
@@ -149,7 +157,7 @@ export class ExhaustFlames {
 
   update(dt, nowSec, { nitro, boost }) {
     const { intensity, nitro: isNitro } = this.driver.step({ nitro, boost, dt });
-    this._setPalette(isNitro ? 'nitro' : 'fire');
+    this._setPalette(isNitro ? 'nitro' : this.boostPalette);
     this.flames.forEach((g, i) => {
       g.visible = intensity > 0;
       if (!g.visible) return;

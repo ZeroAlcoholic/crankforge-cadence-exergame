@@ -26,7 +26,7 @@ import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand, 
 import { planGates, spacedOffRecovery, recoveryDriveRpm } from './course-plan.js';
 import { startRivals, stepRivals } from './rivals.js';
 import { startFatigueAssist, stepFatigueAssist } from './fatigue-assist.js';
-import { cooldownDue, startCooldown, stepCooldown, finishCooldown } from './cooldown.js';
+import { cooldownDue, startCooldown, stepCooldown, finishCooldown, linkState } from './cooldown.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
@@ -44,7 +44,9 @@ import { AdaptiveQuality } from '../render/adaptive-quality.js';
 import { FramePacer } from './frame-pacer.js';
 import { createStandby, stepStandby, noteActivity, isPageVisible, onPageHidden, onPageVisible } from './standby-control.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
-import { CrankforgeStore, getUnlockMilestone } from '../storage/store.js';
+import { CrankforgeStore } from '../storage/store.js';
+import { nextMilestone, milestonesPassed, ownedPaints, perksFor } from './milestones.js';
+import { paintById } from './collectibles.js';
 
 const WORLD_SPEED_SCALE = 1.9;
 const AUTO_PAUSE_IDLE_SEC = 6.0;
@@ -191,6 +193,7 @@ export class GrandTourGame {
 
     await this.renderer.init(this.course, (msg) => this.ui.onLoadingText(msg));
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
+    this._applyLook();
     this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
 
     this.phase = 'title';
@@ -243,6 +246,21 @@ export class GrandTourGame {
     }
     if (nav !== this._navGen || this.phase !== 'finished') return;
     this._startRace();
+  }
+
+  /** Car paint and flame colour as the profile has them. */
+  _applyLook() {
+    this.renderer.setCarPaint?.(paintById(this.profile.carPaint).color);
+    this.renderer.setFlamePalette?.(perksFor(this.profile.totalKm || 0).flame);
+  }
+
+  /** Title screen: put a paint the rider owns on the car and keep it. */
+  async choosePaint(id) {
+    if (!ownedPaints(this.profile).some((p) => p.id === id)) throw new Error(`choosePaint: "${id}" is not unlocked`);
+    this.profile = { ...this.profile, carPaint: id };
+    this._applyLook();
+    // The stored profile, not this one: this one may carry the session's locked baseline.
+    await this.store.saveProfile({ ...(await this.store.getProfile()), carPaint: id });
   }
 
   toggleBloom() {
@@ -314,9 +332,7 @@ export class GrandTourGame {
       ...w,
       rpm: snap.rpmHud || 0,
       sessionSec: this.session.activeSec,
-      mode: this.adapter.mode,
-      bleConnected: this.adapter.bleConnected,
-      bleReconnecting: this.adapter.reconnecting,
+      ...linkState(this.adapter),
     });
     if (w.done) this._finishWarmup(false);
   }
@@ -578,7 +594,8 @@ export class GrandTourGame {
     const roadFrame = this.course.sampleAtDistance(lapDistM);
     const seg = roadFrame.segment;
 
-    this.recovery = Boolean(seg.recovery);
+    // A fast sprint can reach the stretch after it: the rest starts when the sprint is over.
+    this.recovery = Boolean(seg.recovery) && !this.rehitActive;
     if (!this.recovery && seg.id !== this.lastSegId) {
       const prevId = this.lastSegId;
       this.lastSegId = seg.id;
@@ -615,7 +632,8 @@ export class GrandTourGame {
     if (this.recovery) restFever(this);
     else stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
 
-    if (!this.rehitActive && effectiveRpm >= 45 && effectiveRpm <= 120) {
+    // Easing off where the course asks for it must not lower the stored baseline.
+    if (!this.rehitActive && !this.recovery && effectiveRpm >= 45 && effectiveRpm <= 120) {
       this._cruiseRpmSum += effectiveRpm;
       this._cruiseRpmSamples++;
     }
@@ -842,7 +860,9 @@ export class GrandTourGame {
       console.error('[records] leaderboard unavailable:', err);
     }
     if (navAtFinish !== this._navGen) return; // left during the leaderboard read
-    const unlock = getUnlockMilestone(this.profile.totalKm);
+    const totalKm = this.profile.totalKm;
+    const unlock = { ...nextMilestone(totalKm), earned: milestonesPassed(totalKm - distanceKm, totalKm).map((m) => m.title) };
+    this._applyLook();
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
     const nextStage = STAGES[(curIdx + 1) % STAGES.length];

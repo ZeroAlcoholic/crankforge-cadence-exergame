@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { CrankSanitizer } from '../src/web/signal/sanitizer.js';
-import { CrankforgeStore, getUnlockMilestone } from '../src/web/storage/store.js';
+import { CrankforgeStore } from '../src/web/storage/store.js';
+import { nextMilestone } from '../src/web/game/milestones.js';
 
 test('Sanitizer restores held first packet revs/ticks when sustained acceleration is confirmed', () => {
   const s = new CrankSanitizer();
@@ -28,12 +29,12 @@ test('Store gracefully falls back without IndexedDB and computes Zeigarnik unloc
   const p = await store.getProfile();
   assert.equal(p.rpmBase, 74);
 
-  const m1 = getUnlockMilestone(2.4);
+  const m1 = nextMilestone(2.4);
   assert.equal(m1.targetKm, 5);
   assert.equal(m1.remainingKm, 2.6);
   assert.equal(m1.pct, 48);
 
-  const mMax = getUnlockMilestone(200);
+  const mMax = nextMilestone(200);
   assert.equal(mMax.pct, 100);
   assert.equal(mMax.remainingKm, 0);
 });
