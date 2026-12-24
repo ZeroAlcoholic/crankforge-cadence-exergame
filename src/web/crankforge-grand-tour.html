@@ -184,7 +184,9 @@
     .warm-track { height: 7px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
     .warm-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #34d399); transition: width 0.2s; }
     /* Above the full-screen cards (z-index 20): they cover the HUD and its reconnect button. */
-    #btnLinkLost { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; padding: 10px 20px; font-size: 16px; border-color: #f59e0b; }
+    #btnLinkLost { display: none; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; padding: 10px 20px; font-size: 16px; border-color: #f59e0b; }
+    .link-lost #btnLinkLost { display: block; }
+    .link-lost .overlay { padding-bottom: 72px; } /* the card's own buttons stay clear of it */
     #btnSkipWarm, #btnWarmReconnect { padding: 2px 8px; font-size: 11px; pointer-events: auto; white-space: nowrap; }
     .haul-line { margin-top: 4px; font-size: 12px; color: #fde68a; font-weight: 800; }
     #rewindFx {
@@ -583,7 +585,7 @@
     <div class="warm-tip"><span id="warmTip">用舒服的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
     <div class="warm-track"><div class="warm-fill" id="warmFill"></div></div>
   </div>
-  <button class="icon-btn" id="btnLinkLost" style="display:none">🔄 重連感測器</button>
+  <button class="icon-btn" id="btnLinkLost">🔄 重連感測器</button>
   <div id="rewindFx"><div class="rewind-pill">⏪ 再衝一次</div></div>
 
   <div class="toolbar">
@@ -1025,7 +1027,7 @@
       },
       onHudTick(h) {
         const cardUp = h.phase === 'ready' || h.phase === 'paused' || h.phase === 'finished';
-        $('btnLinkLost').style.display = cardUp && h.mode === 'ble' && !h.bleConnected && !h.bleReconnecting ? 'block' : 'none';
+        document.body.classList.toggle('link-lost', cardUp && h.mode === 'ble' && !h.bleConnected && !h.bleReconnecting);
         if (h.phase !== 'playing' && h.phase !== 'paused') return;
         updateCue(h);
         $('hudProgress').style.width = `${(h.progress * 100).toFixed(1)}%`;

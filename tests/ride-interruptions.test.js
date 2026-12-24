@@ -41,6 +41,47 @@ test('a break in the middle of a sprint does not count against its average', () 
   }
 });
 
+/** Rides a sprint whose cranks or sensor stop from `fromSec` until the ride has auto-paused. */
+function sprintWithStop(fromSec, { linkLost }) {
+  const { game } = makeHeadlessGame(STAGES[0], BASE);
+  const em = new Da1605Emulator({ seed: 3 });
+  game.adapter = { mode: 'ble', bleConnected: true };
+  let t = 0;
+  const run = (sec, u) => {
+    for (const end = t + sec; t < end; t += DT) {
+      for (const p of em.step(t * 1000, DT, BASE * u)) if (game.adapter.bleConnected) game._onSensorPacket(p);
+      const snap = game.pipeline.tick(t * 1000);
+      if (game.phase === 'playing') game._stepRace(DT, snap);
+    }
+  };
+  run(6, 1.3);
+  game.rehitNextTriggerDist = Infinity;
+  if (fromSec > 0) {
+    game._triggerRehitSprint();
+    run(fromSec, 1.3);
+  }
+  if (linkLost) {
+    game.adapter.bleConnected = false;
+    game._onBleSoftDisconnect();
+    run(16, 1.3);
+  } else {
+    run(3, 0);
+    if (fromSec === 0) game._triggerRehitSprint();
+    run(9, 0);
+  }
+  assert.equal(game.phase, 'paused');
+  game.adapter.bleConnected = true;
+  run(25, 1.3);
+  assert.equal(game.rehitCompleted, 1, 'the sprint must have ended');
+  return game;
+}
+
+test('a lost sensor link is not standing still; standing still is, also at the very start', () => {
+  assert.equal(sprintWithStop(2, { linkLost: true }).rehitAchieved, 1);
+  assert.equal(sprintWithStop(5, { linkLost: false }).rehitAchieved, 0);
+  assert.equal(sprintWithStop(0, { linkLost: false }).rehitAchieved, 0);
+});
+
 test('a break does not turn a slow sprint into a good one', () => {
   assert.equal(sprintWithBreak(1.0, 8).rehitAchieved, 0);
 });

@@ -4,7 +4,8 @@
  * The pipeline measures revolutions over sensor time, and sensor time runs on while the ride is
  * paused, so one measurement across a pause blames the rider for it. Each stretch between
  * pauses is measured by itself; the result is their average weighted by riding time.
- * A stretch too short for a sensor packet has no reading and does not count.
+ * Time without a reading does not count: a stretch too short for a sensor packet, or a lost
+ * sensor link. Standing still does count, as cadence 0.
  */
 import { REHIT_DURATION_SEC } from './ride-rules.js';
 
@@ -19,11 +20,12 @@ export function startSprintAudit(game) {
 function closeStretch(game, avgRpm, idleSec) {
   const a = game.sprintAudit;
   const sec = riddenSec(game) - a.fromSec;
-  if (avgRpm > 0) {
-    a.sum += avgRpm * Math.max(0, sec - idleSec);
-    a.sec += sec;
-  }
   a.fromSec += sec;
+  const pedalledSec = Math.max(0, sec - idleSec);
+  if (game.adapter.mode === 'ble' && game.adapter.bleConnected === false) idleSec = 0;
+  if (avgRpm === 0 && idleSec === 0) return;
+  a.sum += avgRpm * pedalledSec;
+  a.sec += idleSec > 0 ? sec : pedalledSec;
 }
 
 export function pauseSprintAudit(game) {

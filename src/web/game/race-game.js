@@ -262,6 +262,7 @@ export class GrandTourGame {
     await this.adapter.connectBle({ acceptAll });
     this.phase = 'ready';
     this.readyCrankCount = 0;
+    this.ui.onReadyCranks(0);
     this.ui.onPhaseChange('ready');
   }
 
