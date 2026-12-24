@@ -36,16 +36,14 @@ export function nextMedalGap(sec, table) {
   return { id: target.id, label: target.label, sec: sec - table[target.id] };
 }
 
-/** Record moments are felt, not only read: a new best time or score buzzes and is announced. */
+/** Record moments are felt: they sound and buzz; the summary on screen names them. */
 export function announcePace(game, saved) {
   const sr = saved.stageResult;
   if (sr?.newBestScore === true && sr?.newBestTime !== true) {
     playFeedback(game, 'score_record');
-    game.ui.showToast(`🏆 本關新最高分 ${sr.record.bestScore.toLocaleString()}（多了 ${(sr.record.bestScore - sr.previousBestScore).toLocaleString()}）`);
   }
   if (sr?.newBestTime === true) {
     playFeedback(game, 'record_break');
-    game.ui.showToast(`🏆 新紀錄！${game.currentStage.name} 快了 ${(sr.previousBestSec - sr.record.bestSec).toFixed(1)} 秒`);
   } else if (typeof saved.medal === 'string') {
     playFeedback(game, 'medal');
   }

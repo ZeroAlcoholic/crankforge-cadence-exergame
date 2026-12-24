@@ -16,7 +16,7 @@
 import { computeJumpArc } from './parkour-physics.js';
 import { blockedIntervals, freeWindows } from './ride-events.js';
 
-/** Candidate spacing when a stage has no boost pads (boost pads are every 205 m). */
+/** Candidate spacing; between two boost pads as many jumps are tried as fit at this spacing. */
 export const KICKER_SPACING_M = 205;
 export const KICKER_RAMP_M = 8;
 export const KICKER_LIP_Y = 0.9;
@@ -65,9 +65,8 @@ export function kickerArc(tier) {
 }
 
 /**
- * Lip positions (m along one lap). Candidates sit midway between boost pads, so the road
- * alternates pad, jump, pad: a pad never lands on a ramp, and the pad's boost carries into
- * the run-up. Without pads the candidates are every KICKER_SPACING_M. A candidate is kept
+ * Lip positions (m along one lap). Candidates sit spread between boost pads, so a pad
+ * never lands on a ramp. Without pads the candidates are every KICKER_SPACING_M. A candidate is kept
  * only if its ramp and flight lie on road no obstacle, gate or start/finish uses.
  * @param {{ hazards?: object[], gateDistances?: number[], padDistances?: number[], lapLen: number }} p
  */
@@ -76,7 +75,12 @@ export function planKickers({ hazards = [], gateDistances = [], padDistances = [
   const pads = [...padDistances].sort((a, b) => a - b);
   const candidates = [];
   if (pads.length >= 2) {
-    for (let i = 1; i < pads.length; i++) candidates.push((pads[i - 1] + pads[i]) / 2);
+    for (let i = 1; i < pads.length; i++) {
+      const gap = pads[i] - pads[i - 1];
+      const n = Math.max(1, Math.round(gap / KICKER_SPACING_M));
+      for (let j = 0; j < n; j++) candidates.push(pads[i - 1] + (gap * (j + 0.5)) / n);
+    }
+    for (let s = pads[pads.length - 1] + KICKER_SPACING_M / 2; s < lapLen; s += KICKER_SPACING_M) candidates.push(s);
   } else {
     for (let s = KICKER_SPACING_M; s < lapLen; s += KICKER_SPACING_M) candidates.push(s);
   }

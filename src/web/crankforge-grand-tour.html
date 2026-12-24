@@ -323,6 +323,7 @@
       color: #a7f3d0;
     }
     .nitro-bar { height: 4px; margin-top: 5px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+    .nitro-bar.ready { background: #fde047; box-shadow: 0 0 12px #facc15; }
     .nitro-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #38bdf8, #fbbf24, #f43f5e); transition: width 0.1s; }
 
     .bottom-right {
@@ -569,7 +570,7 @@
     <div class="warm-tip"><span id="warmTip">用舒服、可以一直騎下去的踏頻</span><button class="icon-btn" id="btnWarmReconnect" style="display:none">🔄 重連</button><button class="icon-btn" id="btnSkipWarm">⏭️ 跳過</button></div>
     <div class="warm-track"><div class="warm-fill" id="warmFill"></div></div>
   </div>
-  <div id="rewindFx"><div class="rewind-pill">⏪ REWINDING TO CHECKPOINT...</div></div>
+  <div id="rewindFx"><div class="rewind-pill">⏪ 再衝一次</div></div>
 
   <div class="toolbar">
     <button class="icon-btn" id="btnBackTitle" style="display:none" aria-label="回關卡選單">🏠</button>
@@ -777,6 +778,7 @@
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
     import { setupFullscreen } from './ui/fullscreen.js';
     import { ScreenWake } from './ui/screen-wake.js';
+    import { notify } from './game/prompt-channel.js';
     import { registerOfflineCache } from './offline/register-offline-cache.js';
 
     function formatRaceTime(sec) {
@@ -847,12 +849,12 @@
       if (!obstacleBarUp && c) {
         wrap.className = 'parkour-bar-wrap ev-bar show chase';
         if (c.state === 'warned') {
-          $('evName').textContent = `${c.icon} ${c.name}即將追來`;
+          $('evName').textContent = `${c.icon} ${c.name}`;
           $('evStatus').textContent = '準備加速';
           $('evFill').style.width = '100%';
         } else {
-          $('evName').textContent = `${c.icon} 甩開${c.name}`;
-          $('evStatus').textContent = `差距 ${Math.max(0, Math.round(c.gapM))}m${c.catches ? ` · 被追上 ${c.catches}` : ''}`;
+          $('evName').textContent = `${c.icon} ${c.name}`;
+          $('evStatus').textContent = `${Math.max(0, Math.round(c.gapM))}m`;
           const r = Math.max(0, Math.min(1, c.gapM / CHASE_GIVEUP_GAP_M));
           $('evFill').style.width = `${Math.round(r * 100)}%`;
           chaseHeat = Math.max(0, Math.min(1, 1 - c.gapM / CHASE_START_GAP_M));
@@ -860,7 +862,7 @@
       } else if (!obstacleBarUp && p) {
         wrap.className = `parkour-bar-wrap ev-bar show ${p.reachable ? 'reach' : 'late'}`;
         $('evName').textContent = `${p.icon} ${p.label} ${Math.round(p.distM)}m`;
-        $('evStatus').textContent = `${p.reachable ? '✓ 趕得上' : `▲ 踩到 ${p.targetRpm}`} · ${p.remainingSec.toFixed(1)}s`;
+        $('evStatus').textContent = `${p.reachable ? '✓' : `▲ ${p.targetRpm}`} · ${Math.ceil(p.remainingSec)}s`;
         $('evFill').style.width = `${Math.round(p.ratio * 100)}%`;
       } else {
         wrap.className = 'parkour-bar-wrap ev-bar';
@@ -990,18 +992,19 @@
         bl.classList.remove('z-low', 'z-in', 'z-high');
         bl.classList.add(zone);
         // During a sprint "above the band" is the goal, so never tell the rider to slow down then.
-        $('hudZoneHint').textContent =
+        $('hudZoneHint').textContent = h.nitroPromptRpm !== null ? `🚀 ${Math.round(h.nitroPromptRpm)}` :
           zone === 'z-in' ? '✓' : zone === 'z-low' ? '▲ 加快' : h.rehitActive ? '🔥' : '▼ 放鬆';
         $('hudSession').textContent = `⏱ ${formatClock(h.sessionSec)}`;
         $('hudNitroFill').style.width = `${Math.round(h.nitroRatio * 100)}%`;
+        $('hudNitroFill').parentElement.classList.toggle('ready', h.nitroPromptRpm !== null);
         updateRideEventBar(h);
-        $('hudGoals').textContent = h.goals?.total ? `🎯 挑戰 ${h.goals.done}/${h.goals.total}` : '';
+        $('hudGoals').textContent = h.goals?.total ? `🎯 ${h.goals.done}/${h.goals.total}` : '';
         const gEl2 = $('hudGhost');
         if (h.ghost) {
           const d = h.ghost.deltaSec;
           const ahead = d < 0;
           gEl2.className = `ghost-line ${ahead ? 'ahead' : 'behind'}`;
-          gEl2.textContent = `👻 ${h.ghost.label} ${ahead ? '領先' : '落後'} ${Math.abs(d).toFixed(1)}s`;
+          gEl2.textContent = `👻 ${ahead ? '領先' : '落後'} ${Math.abs(d).toFixed(1)}s`;
         } else {
           gEl2.textContent = '';
         }
@@ -1009,7 +1012,7 @@
         if (h.bestGap === null || h.bestGap === undefined) bg.textContent = '';
         else {
           bg.classList.toggle('ahead', h.bestGap > 0);
-          bg.textContent = h.bestGap > 0 ? `🏆 超越本關最高 +${h.bestGap.toLocaleString()}` : `🏆 本關最高 ${h.bestScore.toLocaleString()}｜還差 ${(-h.bestGap).toLocaleString()}`;
+          bg.textContent = h.bestGap > 0 ? `🏆 +${h.bestGap.toLocaleString()}` : `🏆 差 ${(-h.bestGap).toLocaleString()}`;
         }
         $('speedLines').classList.toggle('on', h.nitroActive || h.feverTier >= 4 || h.kmh >= 54);
 
@@ -1026,7 +1029,7 @@
           pkWrap.classList.add('show');
           pkWrap.classList.toggle('ready', tg.isReady && !tg.isHighReady);
           pkWrap.classList.toggle('high-ready', tg.isHighReady);
-          $('pkName').textContent = `${tg.hazard.name}（${Math.round(tg.distAheadM)}m）`;
+          $('pkName').textContent = `${tg.hazard.name.split(' ')[0]} ${Math.round(tg.distAheadM)}m`;
           $('pkStatus').textContent = tg.isHighReady
             ? '🌟 捷徑達標'
             : tg.isReady
@@ -1041,10 +1044,10 @@
         const sb = $('hudStateBanner');
         if (h.parkourOnHighTrack) {
           sb.className = 'state-banner high';
-          sb.textContent = '🌟 HIGH-TRACK SHORTCUT';
+          sb.textContent = '🌟 高空捷徑';
         } else if (h.parkourInMud) {
           sb.className = 'state-banner mud';
-          sb.textContent = '🟤 MUD DRAG — 狂踩脫困！';
+          sb.textContent = '🟤 用力踩！';
         } else {
           sb.className = 'state-banner';
           sb.textContent = '';
@@ -1147,7 +1150,7 @@
         }
       },
       onQualityChange(tier) {
-        showToast(`⚙️ 已自動調整畫質（${tier.name}），維持畫面流暢`);
+        notify(game, `⚙️ 畫質：${tier.name}`);
       },
       showToast,
       onBriefing(b) {

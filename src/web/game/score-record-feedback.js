@@ -22,11 +22,10 @@ export function stepScoreRecord(game) {
   if (game.score <= game.stageBestScore) return;
   game._passedBestScore = true;
   if (isSimulatedRide(game)) {
-    game.ui.showToast('🏆 超過本關最高分（試玩不列入紀錄）');
+    game.prompts.say('🏆 破最高分（試玩）', 'beat');
     return;
   }
-  playFeedback(game, 'score_record');
-  game.ui.showToast(`🏆 超越本關最高分 ${game.stageBestScore.toLocaleString()}！繼續拉開`);
+  playFeedback(game, 'score_record', '🏆 破最高分！');
 }
 
 export function scoreRecordHud(game) {

@@ -29,7 +29,7 @@ test('Every parkour event type is covered', () => {
   const src = readFileSync('src/web/game/parkour-physics.js', 'utf8');
   const types = new Set([...src.matchAll(/type:\s*'([a-z_]+)'/g)].map((m) => m[1]));
   for (const t of types) {
-    assert.ok(hapticPatternFor(t) || INTERNAL_EVENTS.has(t), `parkour event '${t}' has no haptic decision`);
+    assert.ok(hapticPatternFor(t) || INTERNAL_EVENTS.has(t) || FEEDBACK[t]?.level === 'ambient', `parkour event '${t}' has no haptic decision`);
   }
 });
 
@@ -41,7 +41,7 @@ test('Every haptic name the game uses has a pattern', () => {
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
     for (const m of readFileSync(`${dir}/${f}`, 'utf8').matchAll(/haptics\.pulse\('([a-z_]+)'\)/g)) names.add(m[1]);
   }
-  for (const f of Object.values(FEEDBACK)) names.add(f.haptic);
+  for (const f of Object.values(FEEDBACK)) if (f.level !== 'ambient') names.add(f.haptic);
   assert.ok(names.has('chase_caught') && names.has('pickup_collect'), 'scan found no ride-event pulses');
   for (const n of names) assert.ok(hapticPatternFor(n), `pulse('${n}') has no pattern`);
 });

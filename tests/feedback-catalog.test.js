@@ -30,7 +30,7 @@ const EXPANDS = {
   chase_end: ['chase_escape', 'chase_survived'],
 };
 
-test('every event the engines emit has sound, vibration and something to see', () => {
+test('every event the engines emit is in the catalog', () => {
   let seen = 0;
   for (const file of ENGINES) {
     const types = emittedTypes(file);
@@ -47,10 +47,12 @@ test('every event the engines emit has sound, vibration and something to see', (
   assert.ok(seen > 15);
 });
 
-test('each catalog entry names a real cue and a real vibration, and shows something', () => {
+test('each catalog entry has a level, a real cue and something to see; only ambient ones do not vibrate', () => {
   for (const [key, f] of Object.entries(FEEDBACK)) {
     assert.ok(SFX_CUES[f.cue], `${key}: cue "${f.cue}" is not in SFX_CUES`);
-    assert.ok(hapticPatternFor(f.haptic), `${key}: haptic "${f.haptic}" has no pattern`);
+    assert.ok(['ambient', 'beat', 'peak'].includes(f.level), `${key}: level "${f.level}"`);
+    if (f.level === 'ambient') assert.equal(f.haptic, undefined, `${key}: a background event must not vibrate`);
+    else assert.ok(hapticPatternFor(f.haptic), `${key}: haptic "${f.haptic}" has no pattern`);
     assert.ok(f.shake > 0 || f.burst > 0 || typeof f.visual === 'string', `${key}: nothing to see`);
   }
 });
@@ -59,7 +61,7 @@ test('every playFeedback name written in the game is in the catalog', () => {
   const names = new Set();
   for (const dir of ['src/web/game']) {
     for (const f of readdirSync(dir).filter((n) => n.endsWith('.js'))) {
-      for (const m of readFileSync(`${dir}/${f}`, 'utf8').matchAll(/playFeedback\(\w+, '([a-z_]+)'\)/g)) names.add(m[1]);
+      for (const m of readFileSync(`${dir}/${f}`, 'utf8').matchAll(/playFeedback\(\w+, '([a-z_]+)'/g)) names.add(m[1]);
     }
   }
   assert.ok(names.has('nitro') && names.has('boost_pad'), 'scan found no feedback calls');
@@ -92,6 +94,7 @@ function fakeGame() {
     calls,
     audio: { playCue: (c) => calls.push(`cue:${c}`) },
     haptics: { pulse: (h) => calls.push(`buzz:${h}`) },
+    prompts: { say: (text, level) => calls.push(`say:${level}:${text}`) },
     renderer: {
       triggerShake: (s) => calls.push(`shake:${s}`),
       spawnBurstAtPlayer: (n) => calls.push(`burst:${n}`),
@@ -102,11 +105,21 @@ function fakeGame() {
 test('playFeedback plays all parts of an entry; unknown keys throw; internal events stay quiet', () => {
   const g = fakeGame();
   playFeedback(g, 'nitro');
-  assert.deepEqual(g.calls, ['cue:nitro', 'buzz:nitro', `shake:${FEEDBACK.nitro.shake}`, `burst:${FEEDBACK.nitro.burst}`]);
+  assert.deepEqual(g.calls, ['cue:nitro', `shake:${FEEDBACK.nitro.shake}`, `burst:${FEEDBACK.nitro.burst}`, 'buzz:nitro']);
   assert.throws(() => playFeedback(g, 'no_such_event'), /no entry/);
   const q = fakeGame();
   feedbackForEvent(q, 'rewind_start');
   assert.deepEqual(q.calls, []);
   feedbackForEvent(q, 'fail');
   assert.ok(q.calls.includes('cue:fail'));
+});
+
+test('text goes to the prompt line at the level of its event; a background event may not speak or buzz', () => {
+  const g = fakeGame();
+  playFeedback(g, 'nitro', 'go');
+  assert.ok(g.calls.includes('say:peak:go'));
+  const a = fakeGame();
+  playFeedback(a, 'gate_miss');
+  assert.ok(!a.calls.some((c) => c.startsWith('buzz') || c.startsWith('say')), a.calls.join());
+  assert.throws(() => playFeedback(a, 'gate_miss', 'x'), /ambient/);
 });

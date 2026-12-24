@@ -5,6 +5,7 @@
 import { KickerRun, planKickers } from './kicker-jumps.js';
 import { comboMultiplier, noteCombo } from './ride-events-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
+import { grantBoost } from './earned-boosts.js';
 
 const REWARD = { air: 150, big: 400 };
 const HOOP_REWARD = 300;
@@ -54,25 +55,22 @@ export function stepKickers(game, dt, effortU) {
       const pts = Math.round(HOOP_REWARD * game.feverTier * comboMultiplier(game.combo));
       game.score += pts;
       game.haul.hoops += 1;
-      playFeedback(game, 'kicker_hoop');
-      game.ui.showToast(`💫 穿過金環！+${pts}`);
+      playFeedback(game, 'kicker_hoop', '💫 金環！');
       continue;
     }
     if (ev.tier === 'hop') {
-      if (!game._kickerHopHinted) game.ui.showToast('🦘 小跳一下：踩快一點，下一座跳台飛更高！');
-      game._kickerHopHinted = true;
+      if (!game._kickerHopHinted) game._kickerHopHinted = game.prompts.say('🦘 踩快，跳更高', 'beat');
       continue;
     }
     noteCombo(game, true);
     const pts = Math.round(REWARD[ev.tier] * game.feverTier * comboMultiplier(game.combo));
     game.score += pts;
-    playFeedback(game, `kicker_land_${ev.tier}`);
     if (ev.tier === 'big') {
-      game.boostTimer = Math.max(game.boostTimer, BIG_BOOST_SEC);
-      game.ui.showToast(`🛫 高空大飛躍！落地加速 +${pts}`);
+      grantBoost(game, BIG_BOOST_SEC);
+      playFeedback(game, 'kicker_land_big', '🛫 大飛躍！');
     } else {
-      game.ui.showToast(`✈️ 飛躍跳台 +${pts}${game._kickerHoopHinted ? '' : '｜跳台燈變金色時起跳才穿得過金環'}`);
-      game._kickerHoopHinted = true;
+      playFeedback(game, 'kicker_land_air');
+      if (!game._kickerHoopHinted) game._kickerHoopHinted = game.prompts.say('✈️ 金燈起跳穿金環', 'beat');
     }
   }
 }

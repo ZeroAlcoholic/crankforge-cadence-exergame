@@ -6,7 +6,8 @@
 import { RideEvents, planRideEvents, hashString, PICKUP_KINDS, PURSUER_EFFORT } from './ride-events.js';
 import { nextPaint, paintById } from './collectibles.js';
 import { playFeedback } from './feedback-catalog.js';
-import { powerForPickup, NITRO_GAUGE_GAIN, DOUBLE_SEC } from './power-ups.js';
+import { grantBoost } from './earned-boosts.js';
+import { powerForPickup, NITRO_GAUGE_GAIN } from './power-ups.js';
 
 /** Each success in a row adds this much to pickup and chase rewards, up to the cap. */
 export const COMBO_STEP = 0.1;
@@ -84,17 +85,16 @@ function reward(game, base) {
 function onPickupCollect(game, p) {
   const k = PICKUP_KINDS[p.kind];
   noteCombo(game, true);
-  const pts = reward(game, k.points);
-  const power = powerForPickup(p.kind);
-  playFeedback(game, `pickup_${power}`);
+  reward(game, k.points);
+  const key = `pickup_${powerForPickup(p.kind)}`;
   if (p.kind === 'flag') {
     game.haul.flags += 1;
     game.powerUps.grant('shield');
-    game.ui.showToast(`🛡️ 護盾展開！擋下下一次被追上或失誤 +${pts}`);
+    playFeedback(game, key, '🛡️ 護盾！');
   } else if (p.kind === 'medal') {
     game.haul.medals += 1;
     game.powerUps.grant('double');
-    game.ui.showToast(`⭐ 雙倍分數 ${DOUBLE_SEC} 秒！繼續踩 +${pts}`);
+    playFeedback(game, key, '⭐ 雙倍分數！');
   } else {
     game.nitroGauge = Math.min(1, (game.nitroGauge || 0) + NITRO_GAUGE_GAIN);
     const unlocked = [...(game.profile.paintsUnlocked || []), ...game.haul.paintsUnlocked];
@@ -103,7 +103,7 @@ function onPickupCollect(game, p) {
     game.haul.paints += 1;
     if (isNew) game.haul.paintsUnlocked.push(paint.id);
     game.renderer.setCarPaint?.(paint.color);
-    game.ui.showToast(`🚀 換上【${paint.name}】塗裝＋氮氣充能${isNew ? '（新塗裝！）' : ''} +${pts}`);
+    playFeedback(game, key, isNew ? '🎨 新塗裝！' : '🚀 氮氣充能！');
   }
 }
 
@@ -132,36 +132,30 @@ export function stepRideEvents(game, dt, grade) {
       noteCombo(game, false);
       playFeedback(game, 'pickup_expire');
       game.haul.pickupsMissed += 1;
-      game.ui.showToast(`💨 ${PICKUP_KINDS[ev.pickup.kind].label}消失了，下次再快一點！`);
     } else if (ev.type === 'chase_warn') {
-      playFeedback(game, 'chase_warn');
-      game.ui.showToast(`⚠️ ${ev.chase.icon} ${ev.chase.name}從後方逼近！保持 ${Math.round(PURSUER_EFFORT * base)} RPM 以上甩開`);
+      playFeedback(game, 'chase_warn', `${ev.chase.icon} 踩到 ${Math.round(PURSUER_EFFORT * base)} 甩開！`);
     } else if (ev.type === 'chase_start') {
       playFeedback(game, 'chase_start');
     } else if (ev.type === 'chase_close') {
       playFeedback(game, 'chase_close');
     } else if (ev.type === 'chase_shielded') {
-      playFeedback(game, 'shield_block');
-      game.ui.showToast(`🛡️ 護盾擋下了${ev.chase.name}！FEVER 保住了`);
+      playFeedback(game, 'shield_block', '🛡️ 護盾擋下！');
     } else if (ev.type === 'chase_caught') {
       noteCombo(game, false);
       game.haul.caught += 1;
       game.feverTier = 1;
       game.feverCharge = 0;
       game.nitroGauge = (game.nitroGauge || 0) * 0.5;
-      playFeedback(game, 'chase_caught');
-      game.ui.showToast(`💥 被${ev.chase.name}追上！FEVER 歸零，加速甩開它！`);
+      playFeedback(game, 'chase_caught', '💥 被追上！');
     } else if (ev.type === 'chase_end') {
       if (ev.escaped) {
         noteCombo(game, true);
         game.haul.chasesEscaped += 1;
-        const pts = reward(game, ev.early ? 2000 : 1500);
-        game.boostTimer = Math.max(game.boostTimer, 2.4);
-        playFeedback(game, 'chase_escape');
-        game.ui.showToast(`🏃 ${ev.early ? '徹底甩開' : '成功甩開'}${ev.chase.name}！+${pts}`);
+        reward(game, ev.early ? 2000 : 1500);
+        grantBoost(game, 2.4);
+        playFeedback(game, 'chase_escape', '🏃 甩開了！');
       } else {
         playFeedback(game, 'chase_survived');
-        game.ui.showToast(`😮‍💨 撐過${ev.chase.name}（被追上 ${ev.chase.catches} 次）`);
       }
     }
   }

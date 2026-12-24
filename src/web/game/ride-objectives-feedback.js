@@ -59,11 +59,9 @@ function settle(game, changed) {
   for (const o of changed) {
     if (o.state === 'done') {
       game.score += OBJECTIVE_POINTS;
-      playFeedback(game, 'objective_done');
-      game.ui.showToast(`🎯 挑戰達成：${o.label} +${OBJECTIVE_POINTS}`);
+      playFeedback(game, 'objective_done', game.phase === 'playing' ? '🎯 挑戰達成！' : null);
     } else {
       playFeedback(game, 'objective_failed');
-      game.ui.showToast(`🎯 挑戰失敗：${o.label}`);
     }
   }
 }

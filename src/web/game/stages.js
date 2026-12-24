@@ -59,10 +59,10 @@ const STAGE_DESIGNS = [
       [-165, 6, 75], [-195, 3, -35], [-130, 1, -100], [-45, 0, -65],
     ],
     segments: [
-      { id: 's1_valley', name: '🌲 晨霧松林直道', startFrac: 0.0, endFrac: 0.26, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🌲 緊跟對手尾流累積 3 秒，觸發【尾流彈射】！' },
-      { id: 's1_hill',   name: '⛰️ 翠谷蜿蜒爬坡', startFrac: 0.26, endFrac: 0.56, gearRec: '5–6 段', targetBand: [0.82, 1.08], cue: '⛰️ 進入山谷爬坡！穩定節奏通過【踏頻門】拿爆發！' },
-      { id: 's1_sweep',  name: '⚡ 湖畔高速下坡', startFrac: 0.56, endFrac: 0.80, gearRec: '2–3 段', targetBand: [0.96, 1.24], cue: '⚡ 俯衝湖畔大彎！拉高轉速連續超車！' },
-      { id: 's1_finish', name: '🏁 終點看台衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.10, 1.45], cue: '🔥 終點看台在望！全力拉轉衝線！' },
+      { id: 's1_valley', name: '🌲 晨霧松林直道', startFrac: 0.0, endFrac: 0.26, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🌲 跟緊前車尾流' },
+      { id: 's1_hill',   name: '⛰️ 翠谷蜿蜒爬坡', startFrac: 0.26, endFrac: 0.56, gearRec: '5–6 段', targetBand: [0.82, 1.08], cue: '⛰️ 爬坡，穩住節奏' },
+      { id: 's1_sweep',  name: '⚡ 湖畔高速下坡', startFrac: 0.56, endFrac: 0.80, gearRec: '2–3 段', targetBand: [0.96, 1.24], cue: '⚡ 下坡，拉高轉速' },
+      { id: 's1_finish', name: '🏁 終點看台衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.10, 1.45], cue: '🔥 終點衝刺！' },
     ],
   },
   {
@@ -111,10 +111,10 @@ const STAGE_DESIGNS = [
       [-235, 15, 100], [-255, 7, -25], [-180, 3, -110], [-75, 1, -80],
     ],
     segments: [
-      { id: 's2_gorge',  name: '🏜️ 峽谷熱身直道', startFrac: 0.0,  endFrac: 0.22, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🏜️ 進入紅岩峽谷！準備迎接連續髮夾爬坡！' },
-      { id: 's2_kom',    name: '⛰️ 絕壁髮夾 KOM 攻頂', startFrac: 0.22, endFrac: 0.56, gearRec: '6–7 段', targetBand: [0.78, 1.05], cue: '⛰️ +8.5% 絕壁陡坡！穩住重阻節奏穿過 4 道【踏頻門】！' },
-      { id: 's2_plunge', name: '⚡ 峽谷大俯衝',   startFrac: 0.56, endFrac: 0.80, gearRec: '1–2 段', targetBand: [0.98, 1.28], cue: '⚡ 攻頂成功！退至低阻享受極速峽谷俯衝！' },
-      { id: 's2_finish', name: '🔥 金色砂岩衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.12, 1.48], cue: '🔥 最後直線衝刺！衝破 120% 基準！' },
+      { id: 's2_gorge',  name: '🏜️ 峽谷熱身直道', startFrac: 0.0,  endFrac: 0.22, gearRec: '3–4 段', targetBand: [0.88, 1.12], cue: '🏜️ 進入峽谷' },
+      { id: 's2_kom',    name: '⛰️ 絕壁髮夾 KOM 攻頂', startFrac: 0.22, endFrac: 0.56, gearRec: '6–7 段', targetBand: [0.78, 1.05], cue: '⛰️ 陡坡，穩住節奏' },
+      { id: 's2_plunge', name: '⚡ 峽谷大俯衝',   startFrac: 0.56, endFrac: 0.80, gearRec: '1–2 段', targetBand: [0.98, 1.28], cue: '⚡ 俯衝，拉高轉速' },
+      { id: 's2_finish', name: '🔥 金色砂岩衝刺', startFrac: 0.80, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.12, 1.48], cue: '🔥 終點衝刺！' },
     ],
   },
   {
@@ -163,10 +163,10 @@ const STAGE_DESIGNS = [
       [-255, 10, 95], [-240, 14, -35], [-145, 13, -105], [-55, 12, -55],
     ],
     segments: [
-      { id: 's3_ridge',  name: '❄️ 冰脊高速段',   startFrac: 0.0,  endFrac: 0.28, gearRec: '3–4 段', targetBand: [0.90, 1.15], cue: '❄️ 冰峰雪原高速巡航！留意暴風雪 REHIT 衝刺警報！' },
-      { id: 's3_summit', name: '🏔️ 雪線雙急彎',   startFrac: 0.28, endFrac: 0.52, gearRec: '5–6 段', targetBand: [0.85, 1.12], cue: '🏔️ 穿越雪線高峰！準備第 1 波 20 秒暴風雪追逐！' },
-      { id: 's3_plunge', name: '⚡ 冰川極速俯衝', startFrac: 0.52, endFrac: 0.78, gearRec: '1–2 段', targetBand: [1.00, 1.32], cue: '⚡ 極地大俯衝！高轉速衝出極速紀錄！' },
-      { id: 's3_rehit',  name: '🔥 極光終極衝刺', startFrac: 0.78, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.15, 1.55], cue: '🔥 最後 20 秒全力衝刺！拚 200% Overcharge！' },
+      { id: 's3_ridge',  name: '❄️ 冰脊高速段',   startFrac: 0.0,  endFrac: 0.28, gearRec: '3–4 段', targetBand: [0.90, 1.15], cue: '❄️ 冰原巡航' },
+      { id: 's3_summit', name: '🏔️ 雪線雙急彎',   startFrac: 0.28, endFrac: 0.52, gearRec: '5–6 段', targetBand: [0.85, 1.12], cue: '🏔️ 急彎，準備衝刺' },
+      { id: 's3_plunge', name: '⚡ 冰川極速俯衝', startFrac: 0.52, endFrac: 0.78, gearRec: '1–2 段', targetBand: [1.00, 1.32], cue: '⚡ 俯衝，拉高轉速' },
+      { id: 's3_rehit',  name: '🔥 極光終極衝刺', startFrac: 0.78, endFrac: 1.0,  gearRec: '5–6 段', targetBand: [1.15, 1.55], cue: '🔥 終點衝刺！' },
     ],
   },
   {
@@ -219,10 +219,10 @@ const STAGE_DESIGNS = [
       [-225, 2, 85], [-260, 0, -45], [-195, 0, -140], [-85, 0, -90],
     ],
     segments: [
-      { id: 's4_bund',   name: '🌃 港灣霓虹大直道', startFrac: 0.0,  endFrac: 0.28, gearRec: '4–5 段', targetBand: [0.92, 1.18], cue: '🌃 霓虹夜戰開跑！鎖定【APEX BOSS】超跑尾流！' },
-      { id: 's4_viaduct',name: '⚡ 跨海高架極速彎', startFrac: 0.28, endFrac: 0.56, gearRec: '4–6 段', targetBand: [0.95, 1.22], cue: '⚡ 穿過霓虹高架節奏門，拉近與 Boss 的距離！' },
-      { id: 's4_tunnel', name: '🔥 都會夜衝直線',   startFrac: 0.56, endFrac: 0.80, gearRec: '5–6 段', targetBand: [1.02, 1.32], cue: '🔥 彈射超車時機！火力全開甩開領航車！' },
-      { id: 's4_final',  name: '👑 午夜冠軍衝線',   startFrac: 0.80, endFrac: 1.0,  gearRec: '6–7 段', targetBand: [1.18, 1.60], cue: '👑 最終決戰！全速衝刺奪下港灣冠軍！' },
+      { id: 's4_bund',   name: '🌃 港灣霓虹大直道', startFrac: 0.0,  endFrac: 0.28, gearRec: '4–5 段', targetBand: [0.92, 1.18], cue: '🌃 鎖定 BOSS' },
+      { id: 's4_viaduct',name: '⚡ 跨海高架極速彎', startFrac: 0.28, endFrac: 0.56, gearRec: '4–6 段', targetBand: [0.95, 1.22], cue: '⚡ 拉近 BOSS' },
+      { id: 's4_tunnel', name: '🔥 都會夜衝直線',   startFrac: 0.56, endFrac: 0.80, gearRec: '5–6 段', targetBand: [1.02, 1.32], cue: '🔥 超車時機！' },
+      { id: 's4_final',  name: '👑 午夜冠軍衝線',   startFrac: 0.80, endFrac: 1.0,  gearRec: '6–7 段', targetBand: [1.18, 1.60], cue: '👑 最終衝刺！' },
     ],
   },
 ];
@@ -324,7 +324,7 @@ export function buildStageCourse(stageConfig) {
       return {
         isTelegraph: true,
         segment: next,
-        text: `前方即將進入【${next.name}】— 建議阻力 ${next.gearRec}`,
+        text: `➡️ 阻力 ${next.gearRec}`,
       };
     }
     return {

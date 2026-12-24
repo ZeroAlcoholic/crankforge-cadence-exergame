@@ -6,19 +6,24 @@ import { GrandTourGame } from '../../src/web/game/race-game.js';
 import { STAGES, buildStageCourse } from '../../src/web/game/stages.js';
 import { Da1605Emulator } from './da1605-emulator.js';
 import { PICKUP_KINDS } from '../../src/web/game/ride-events.js';
+import { nitroPromptRpm } from '../../src/web/game/earned-boosts.js';
 
 const DT = 1 / 60;
 
 export function makeHeadlessGame(stage, rpmBase, { warmup = false, totalRides = 0 } = {}) {
   const toasts = [];
+  const cues = [];
   const ui = new Proxy({}, { get: (t, k) => (k === 'showToast' ? (m) => toasts.push(m) : () => {}) });
   const game = new GrandTourGame(ui); // browser collaborators resolve to the inert stub
+  // The inert audio stub, except that the names of the cues played are kept.
+  const silent = game.audio;
+  game.audio = new Proxy({}, { get: (_, k) => (k === 'playCue' ? (c) => cues.push(c) : silent[k]) });
   game.profile = { rpmBase, totalRides, totalKm: 0, bestScore: 0, stageRecords: {} };
   game.course = buildStageCourse(stage);
   game._generateStageEntities();
   if (warmup) game._beginWarmupOrRace();
   else game._startRace();
-  return { game, toasts };
+  return { game, toasts, cues };
 }
 
 /**
@@ -27,7 +32,7 @@ export function makeHeadlessGame(stage, rpmBase, { warmup = false, totalRides = 
  * @param {{ rpmBase?: number, seed?: number, maxSec?: number, sensor?: object }} [opts]
  */
 export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, sensor = {}, warmup = false, totalRides = 0 } = {}) {
-  const { game, toasts } = makeHeadlessGame(stage, rpmBase, { warmup, totalRides });
+  const { game, toasts, cues } = makeHeadlessGame(stage, rpmBase, { warmup, totalRides });
   let raceStartT = warmup ? null : 0;
   const em = new Da1605Emulator({ seed, ...sensor });
   const failsByHazard = {};
@@ -89,6 +94,7 @@ export function rideStage(stage, rider, { rpmBase = 74, seed = 1, maxSec = 600, 
     gates: game.gatesCleared,
     speedTrace,
     toasts,
+    cues,
   };
 }
 
@@ -109,6 +115,9 @@ export const RIDERS = {
     if (c.tel && c.tel.distAheadM < 175 && c.tel.readyRatio < 1.06) r = Math.max(r, c.base * 1.2);
     if (c.pickup) r = Math.max(r, c.base * (PICKUP_KINDS[c.pickup.kind].effort + 0.04));
     if (c.chase && c.chase.state === 'active') r = Math.max(r, c.base * 1.05);
+    // A full nitro gauge shows the cadence that fires it.
+    const fire = c.game ? nitroPromptRpm(c.game) : null;
+    if (fire !== null) r = Math.max(r, fire * 1.04);
     return r;
   },
 };

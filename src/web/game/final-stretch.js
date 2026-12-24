@@ -22,8 +22,7 @@ export function stepFinalStretch(game) {
   const raceLen = game.course.totalLength * game.currentStage.laps;
   if (!inFinalStretch(game.totalDistanceM, raceLen)) return;
   game._finalStretch = true;
-  playFeedback(game, 'final_lap');
   game.audio.setFinalLapMusic(game.stageId);
   const leftM = Math.max(0, raceLen - game.totalDistanceM);
-  game.ui.showToast(`🏁 最後衝刺！剩 ${(leftM / 1000).toFixed(1)} km，全力踩！`);
+  playFeedback(game, 'final_lap', `🏁 最後 ${(leftM / 1000).toFixed(1)} km`);
 }

@@ -144,16 +144,17 @@ test('kickers never flatten a gap ramp the parkour engine is lifting the car on'
 
 test('real race loop: a baseline rider flies kickers and scores for them', () => {
   const r = rideStage(STAGES[0], RIDERS.steadyBase(), { maxSec: 75 });
-  assert.ok(r.toasts.some((m) => m.includes('飛躍跳台')), r.toasts.join(' | '));
+  assert.ok(r.cues.includes('land_air'), r.cues.join());
   assert.ok(r.maxCombo >= 1);
 });
 
 test('real race loop: a rider at 85 % of baseline never earns a flying jump, on any stage', () => {
   for (const stage of STAGES) {
     const res = rideStage(stage, RIDERS.easy85(), { maxSec: 240 });
-    const flies = res.toasts.filter((m) => m.includes('飛躍跳台') || m.includes('高空大飛躍'));
+    const flies = res.cues.filter((c) => c === 'land_air' || c === 'land_big');
+    assert.ok(res.cues.includes('hop'), `${stage.id}: no hop, nothing was tested`);
     assert.deepEqual(flies, [], `${stage.id}: ${flies.join(' | ')}`);
-    assert.equal(res.toasts.filter((m) => m.includes('小跳一下')).length, 1, `${stage.id}: hop hint once`);
+    assert.equal(res.toasts.filter((m) => m.includes('跳更高')).length, 1, `${stage.id}: hop hint once`);
   }
 });
 

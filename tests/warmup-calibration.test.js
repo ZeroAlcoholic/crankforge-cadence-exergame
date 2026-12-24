@@ -118,7 +118,7 @@ test('skipping the warm-up keeps the stored baseline and starts the race', async
   game.skipWarmup();
   assert.equal(game.phase, 'playing');
   assert.equal(game.session.rpmBase, 81);
-  assert.ok(toasts.some((m) => m.includes('跳過暖身')));
+  assert.ok(toasts.some((m) => m.includes('沿用基準')));
   game.skipWarmup();
   assert.equal(game.phase, 'playing', 'skip outside warm-up does nothing');
 });

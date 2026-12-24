@@ -25,9 +25,12 @@ import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand, chaseView } from './ride-events-feedback.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
-import { playFeedback, feedbackForEvent } from './feedback-catalog.js';
+import { playFeedback } from './feedback-catalog.js';
+import { PromptChannel, notify } from './prompt-channel.js';
+import { handleParkourEvents } from './parkour-feedback.js';
+import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, PAD_SPACING_M, RING_GAIN, NITRO_SEC } from './earned-boosts.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
-import { startPowerUps, stepPowerUps, absorbFailWithShield, powerUpsHud, powerUpsView } from './power-up-feedback.js';
+import { startPowerUps, stepPowerUps, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
 import { startFinalStretch, stepFinalStretch } from './final-stretch.js';
 import { startObjectives, briefing, stepObjectives, finishObjectives, objectivesHud } from './ride-objectives-feedback.js';
@@ -54,7 +57,8 @@ export class GrandTourGame {
     this.store = new CrankforgeStore();
     this.profile = { rpmBase: 74, totalRides: 0, totalKm: 0, bestScore: 0, stageRecords: {} };
     this.mapper = new GameplayMapper({ rpmBase: 74 });
-    this.audio = new AudioEngine({ onWarning: (m) => this.ui.showToast(m) });
+    this.prompts = new PromptChannel((m) => this.ui.showToast(m));
+    this.audio = new AudioEngine({ onWarning: (m) => notify(this, m) });
     this.renderer = new RoadWorldRenderer(ui.viewport);
     this.haptics = new HapticFeedback();
     this.session = new RideSession();
@@ -169,7 +173,7 @@ export class GrandTourGame {
     this.parkourFails = 0;
 
     const len = this.course.totalLength;
-    for (let s = 150; s < len - 100; s += 205) {
+    for (let s = 150; s < len - 100; s += PAD_SPACING_M) {
       this.boostPads.push({ distanceM: s, laneOffset: 0, cooldown: 0 });
     }
     for (let s = 80; s < len - 60; s += 88) {
@@ -335,13 +339,13 @@ export class GrandTourGame {
     this.warmup = null;
     this._startRace();
     const msg = {
-      calibrated: `✅ 暖身完成！本次基準 ${Math.round(r.base)} RPM`,
-      limited: `✅ 暖身完成！本次基準 ${Math.round(r.base)} RPM（量到 ${Math.round(r.measured ?? 0)}，單次調整有上限）`,
-      insufficient: `⚠️ 暖身踩踏時間不足，沿用基準 ${Math.round(r.base)} RPM`,
-      skipped: `⏭️ 跳過暖身，沿用基準 ${Math.round(r.base)} RPM`,
+      calibrated: `✅ 基準 ${Math.round(r.base)} RPM`,
+      limited: `✅ 基準 ${Math.round(r.base)} RPM`,
+      insufficient: `沿用基準 ${Math.round(r.base)} RPM`,
+      skipped: `沿用基準 ${Math.round(r.base)} RPM`,
     }[r.reason];
     if (!msg) throw new Error(`_finishWarmup: unknown calibration result "${r.reason}"`);
-    this.ui.showToast(msg);
+    notify(this, msg);
   }
 
   async startReplayAndPlay(jsonlText) {
@@ -395,9 +399,8 @@ export class GrandTourGame {
     this.rehitTriggers = rehitTriggerDistances(this.course.totalLength * stg.laps, stg.mechanics.rehitSprints);
     this.rehitNextTriggerDist = this.rehitTriggers[0] ?? Infinity;
 
-    this.boostTimer = 0;
-    this.nitroGauge = 0.15;
-    this.nitroTimer = 0;
+    startBoosts(this);
+    this.prompts.clear();
     this.bleCoastHoldSec = 0;
     this.idleStopSec = 0;
     this.sparkline = [];
@@ -443,7 +446,7 @@ export class GrandTourGame {
     this.audio.start();
     this.ui.onPhaseChange('playing');
     // One start panel: a separate start toast would cover the ghost and goal lines.
-    this.ui.onBriefing({ start: `🏁 【${stg.name}】發車！（共 ${stg.laps} 圈）`, ...briefing(this) });
+    this.ui.onBriefing({ start: stg.name, ...briefing(this) });
     const idx = STAGES.findIndex((s) => s.id === this.stageId);
     this.renderer.prefetchStageAssets?.(STAGES[(idx + 1) % STAGES.length]);
   }
@@ -490,12 +493,12 @@ export class GrandTourGame {
 
   _onBleSoftDisconnect() {
     this.bleCoastHoldSec = 4.0;
-    this.ui.showToast('📡 藍牙訊號閃斷，背景自動重連中（滑行不中斷）...');
+    notify(this, '📡 重連中…');
   }
 
   _onBleSoftReconnect() {
     this.bleCoastHoldSec = 0;
-    this.ui.showToast('✅ 藍牙已自動恢復連線！');
+    notify(this, '✅ 已重連');
   }
 
   _onSensorPacket(pkt) {
@@ -516,7 +519,7 @@ export class GrandTourGame {
         this.idleStopSec = 0;
         this.audio.start();
         this.ui.onPhaseChange('playing');
-        this.ui.showToast('▶️ 偵測到踩踏，自動恢復騎乘！');
+        notify(this, '▶️ 繼續騎乘');
       } else if (this.phase === 'playing') {
         this.idleStopSec = 0;
         this.renderer.triggerCrankKick();
@@ -537,8 +540,7 @@ export class GrandTourGame {
       }
     }
     this.score += 1000 * this.feverTier;
-    playFeedback(this, 'lap');
-    this.ui.showToast(`🏁 進入最後決戰圈（第 ${this.lap}/${this.currentStage.laps} 圈）！對手全力提速！`);
+    playFeedback(this, 'lap', `🏁 第 ${this.lap} 圈`);
   }
 
   _triggerRehitSprint() {
@@ -546,8 +548,7 @@ export class GrandTourGame {
     this.rehitRemainSec = REHIT_DURATION_SEC;
     this.rehitOvercharge = false;
     this.pipeline.startSprintAudit();
-    playFeedback(this, 'sprint_start');
-    this.ui.showToast('🔥 REHIT 20 秒全力衝刺啟動！拉高轉速突破 120% 基準！');
+    playFeedback(this, 'sprint_start', `🔥 衝刺 ${REHIT_DURATION_SEC} 秒！`);
   }
 
   _finishRehitSprint() {
@@ -559,15 +560,10 @@ export class GrandTourGame {
     const targetSprintRpm = (this.profile.rpmBase || 74) * 1.2;
     const achieved = rawAvg >= targetSprintRpm;
     if (achieved) this.rehitAchieved++;
-    playFeedback(this, achieved ? 'sprint_done' : 'sprint_missed');
     const bonus = achieved ? 2000 : 800;
     this.score += bonus * this.feverTier;
-    this.boostTimer = Math.max(this.boostTimer, 3.0);
-    this.ui.showToast(
-      achieved
-        ? `🏆 REHIT 達標！20s 均轉 ${rawAvg.toFixed(1)} RPM (+${bonus * this.feverTier})`
-        : `⚡ REHIT 完成！20s 均轉 ${rawAvg.toFixed(1)} RPM (+${bonus * this.feverTier})`
-    );
+    if (achieved) grantBoost(this, 3);
+    playFeedback(this, achieved ? 'sprint_done' : 'sprint_missed', achieved ? '🏆 衝刺達標！' : '⚡ 衝刺結束');
 
     this.rehitNextTriggerDist = this.rehitTriggers[this.rehitCompleted] ?? Infinity;
   }
@@ -601,11 +597,9 @@ export class GrandTourGame {
       if (prevId.includes('kom') || prevId.includes('hill')) {
         if (this.komAwardedLap < this.lap) {
           this.komAwardedLap = this.lap;
-          const pts = 1400 * this.feverTier;
-          this.score += pts;
-          this.boostTimer = Math.max(this.boostTimer, 2.5);
-          playFeedback(this, 'kom');
-          this.ui.showToast(`🏔️ KOM 攻頂成功 +${pts}！`);
+          this.score += 1400 * this.feverTier;
+          grantBoost(this, 2.5);
+          playFeedback(this, 'kom', '🏔️ 攻頂！');
         }
       }
     }
@@ -619,8 +613,7 @@ export class GrandTourGame {
       if (effectiveRpm >= (this.profile.rpmBase || 74) * 1.32 && !this.rehitOvercharge) {
         this.rehitOvercharge = true;
         this.score += 1200;
-        playFeedback(this, 'overcharge');
-        this.ui.showToast('⚡ 200% OVERCHARGE 觸發！火力全開 +1200！');
+        playFeedback(this, 'overcharge', '⚡ 超載！');
       }
       if (this.rehitRemainSec <= 0) this._finishRehitSprint();
     }
@@ -639,8 +632,7 @@ export class GrandTourGame {
         if (this.feverTier < 4) {
           this.feverTier++;
           this.feverCharge = 0;
-          playFeedback(this, 'fever_up');
-          this.ui.showToast(`🔥 FEVER ${this.feverTier}× 達成！`);
+          playFeedback(this, 'fever_up', `🔥 ${this.feverTier} 倍！`);
         } else {
           this.feverCharge = 1.0;
         }
@@ -652,7 +644,6 @@ export class GrandTourGame {
         this.feverCharge = 0.25;
         this.outOfBandSec = 0;
         playFeedback(this, 'fever_down');
-        this.ui.showToast(`📉 離開目標踏頻太久，FEVER 降到 ${this.feverTier}×`);
       }
     }
 
@@ -663,16 +654,7 @@ export class GrandTourGame {
 
     // 3. Boost & Nitro
     this.boostTimer = Math.max(0, this.boostTimer - dt);
-    if (this.nitroTimer > 0) this.nitroTimer = Math.max(0, this.nitroTimer - dt);
-    if (effectiveRpm >= (this.profile.rpmBase || 74) * 0.9 && this.nitroTimer <= 0) {
-      this.nitroGauge = Math.min(1, this.nitroGauge + dt * (this.inTargetBand ? 0.11 : 0.055));
-      if (this.nitroGauge >= 1) {
-        this.nitroGauge = 0;
-        this.nitroTimer = 6.0;
-        playFeedback(this, 'nitro');
-        this.ui.showToast('🚀 NITRO OVERDRIVE 啟動（6 秒極速爆發）！');
-      }
-    }
+    stepNitro(this, dt, this.kickers.runupU ?? 0);
 
     // 4. AI Rivals + Drafting Slingshot!
     let nearestAheadM = Infinity;
@@ -703,11 +685,9 @@ export class GrandTourGame {
       if (!r.passed && this.totalDistanceM > r.distanceM + 2.0) {
         r.passed = true;
         this.overtakes++;
-        const pts = (r.isBoss ? 1200 : 400) * this.feverTier;
-        this.score += pts;
-        this.boostTimer = Math.max(this.boostTimer, 1.4);
-        playFeedback(this, r.isBoss ? 'overtake_boss' : 'overtake');
-        this.ui.showToast(`💨 破風超車！超越 ${r.name} (+${pts})`);
+        this.score += (r.isBoss ? 1200 : 400) * this.feverTier;
+        grantBoost(this, 1.4);
+        playFeedback(this, r.isBoss ? 'overtake_boss' : 'overtake', r.isBoss ? '👑 超越 BOSS！' : '💨 超車！');
       } else if (r.passed && this.totalDistanceM < r.distanceM - 4.0) {
         r.passed = false;
       }
@@ -718,11 +698,9 @@ export class GrandTourGame {
       this.draftCharge = Math.min(1, this.draftCharge + dt / SLINGSHOT_CHARGE_SEC);
       if (this.draftCharge >= 1) {
         this.draftCharge = 0;
-        this.boostTimer = Math.max(this.boostTimer, 3.2);
-        const pts = 800 * this.feverTier;
-        this.score += pts;
-        playFeedback(this, 'slingshot');
-        this.ui.showToast(`⚡ 尾流彈射 SLINGSHOT 爆發！+${pts}`);
+        grantBoost(this, 3.2);
+        this.score += 800 * this.feverTier;
+        playFeedback(this, 'slingshot', '⚡ 尾流彈射！');
       }
     } else {
       this.draftCharge = Math.max(0, this.draftCharge - dt * 0.35);
@@ -786,78 +764,17 @@ export class GrandTourGame {
       this.renderer.triggerShake(0.2);
     }
 
-    for (const ev of pkRes.events) {
-      feedbackForEvent(this, ev.type);
-      const shielded = ev.type === 'fail' && absorbFailWithShield(this);
-      if (ev.type === 'fail' && !shielded) noteCombo(this, false);
-      else if (/_clear$|_smash$|_escape$/.test(ev.type)) noteCombo(this, true);
-      if (ev.type === 'jump_launch') {
-        this.ui.showToast(ev.willClear ? '🚀 起飛速度達標！騰空飛躍！' : '⚠️ 起飛速度偏低！');
-      } else if (ev.type === 'gap_high_clear') {
-        this.parkourClears++;
-        const pts = 1500 * this.feverTier;
-        this.score += pts;
-        this.boostTimer = Math.max(this.boostTimer, 2.6);
-        this.ui.showToast(`🌟 飛上高空木橋捷徑！跳過泥沼 +${pts}`);
-      } else if (ev.type === 'gap_clear') {
-        this.parkourClears++;
-        const pts = 900 * this.feverTier;
-        this.score += pts;
-        this.boostTimer = Math.max(this.boostTimer, 1.8);
-        this.ui.showToast(`✅ 完美飛躍斷橋！+${pts}`);
-      } else if (ev.type === 'barrier_smash') {
-        this.parkourClears++;
-        const pts = 800 * this.feverTier;
-        this.score += pts;
-        this.boostTimer = Math.max(this.boostTimer, 1.6);
-        this.renderer.spawnBarrierSmash(ev.hazard.style);
-        this.ui.showToast(`💥 動能撞碎【${ev.hazard.name}】！+${pts}`);
-      } else if (ev.type === 'mud_clear') {
-        this.parkourClears++;
-        const pts = 600 * this.feverTier;
-        this.score += pts;
-        this.ui.showToast(`💪 硬衝突破【${ev.hazard.name}】！+${pts}`);
-      } else if (ev.type === 'collapse_escape') {
-        this.parkourClears++;
-        const pts = 2000 * this.feverTier;
-        this.score += pts;
-        this.boostTimer = Math.max(this.boostTimer, 3.0);
-        this.ui.showToast(`🏆 逃出生天！突破【${ev.hazard.name}】+${pts}`);
-      } else if (ev.type === 'fail') {
-        this.parkourFails++;
-        if (!shielded) this.feverTier = Math.max(1, this.feverTier - 1);
-        const msgMap = {
-          fell_in_gap: '💥 速度不足墜入斷崖！⏪ 1.5 秒自動倒帶重衝...',
-          barrier_crash: '💥 速度不足撞上路障彈回！⏪ 倒帶助跑重衝...',
-          stuck_in_mud: '🟤 徹底陷死在泥沼中！⏪ 倒帶助跑衝刺脫困...',
-          caught_by_collapse: '⚠️ 被崩塌追上墜落！⏪ 倒帶回逃生起點重衝...',
-        };
-        // A shielded fail already said what was kept; one toast replaces the other.
-        if (!shielded) this.ui.showToast(msgMap[ev.reason] || '⚠️ 機關挑戰失敗，自動倒帶重試...');
-      } else if (ev.type === 'rewind_done') {
-        this.ui.showToast('🔥 已回到助跑檢查點！全力踩踏再衝一次！');
-      }
-    }
+    handleParkourEvents(this, pkRes.events);
 
     // 6. Pickups & Cadence Gates!
     const wrappedDist = this.totalDistanceM % this.course.totalLength;
-    for (const pad of this.boostPads) {
-      if (pad.cooldown > 0) pad.cooldown -= dt;
-      if (pad.cooldown <= 0 && Math.abs(wrappedDist - pad.distanceM) < 4.8) {
-        pad.cooldown = 12;
-        this.boostTimer = Math.max(this.boostTimer, 2.4);
-        const pts = 250 * this.feverTier;
-        this.score += pts;
-        playFeedback(this, 'boost_pad');
-        this.ui.showToast(`⚡ 渦輪加速帶！+${pts}`);
-      }
-    }
+    stepBoostPads(this, dt, wrappedDist, this.kickers.runupU);
 
     for (const ring of this.energyRings) {
       if (!ring.collected && Math.abs(wrappedDist - ring.distanceM) < 3.8) {
         ring.collected = true;
         this.score += 120 * this.feverTier;
-        this.nitroGauge = Math.min(1, this.nitroGauge + 0.14);
+        this.nitroGauge = Math.min(1, this.nitroGauge + RING_GAIN);
         this.renderer.spawnBurstAtPlayer(10);
         this.audio.playPrismCollect(this.feverTier, this.inTargetBand);
       }
@@ -874,16 +791,12 @@ export class GrandTourGame {
             this.gatesCleared++;
             this.feverTier = Math.min(4, this.feverTier + 1);
             this.feverCharge = 0.25;
-            this.boostTimer = Math.max(this.boostTimer, 2.4);
-            const pts = 900 * this.feverTier;
-            this.score += pts;
-            playFeedback(this, 'gate_perfect');
+            this.score += 900 * this.feverTier;
             noteCombo(this, true);
-            this.ui.showToast(`🎯 PERFECT 踏頻門！FEVER 升至 ${this.feverTier}× (+${pts})`);
+            playFeedback(this, 'gate_perfect', '🎯 完美過門！');
           } else {
             noteCombo(this, false);
             playFeedback(this, 'gate_miss');
-            this.ui.showToast('⚠️ 錯過節奏門區間，穩住目標踏頻再戰下一道！');
           }
         }
       }
@@ -916,6 +829,7 @@ export class GrandTourGame {
       });
     }
 
+    this.prompts.step(dt);
     stepPowerUps(this, dt);
     stepScoreRecord(this);
     stepFinalStretch(this);
@@ -931,6 +845,7 @@ export class GrandTourGame {
 
   async _finishRace() {
     this.phase = 'finished';
+    this.prompts.clear();
     if (this.rehitActive) {
       this.rehitActive = false;
       this.rehitPeakAvgRpm = Math.max(this.rehitPeakAvgRpm, this.pipeline.endSprintAudit());
@@ -1177,15 +1092,16 @@ export class GrandTourGame {
       gradePct: curFrame.grade * 100,
       segName: curFrame.segment.name,
       cueText: this.rehitActive
-        ? `🔥 REHIT 全力衝刺！剩餘 ${Math.ceil(this.rehitRemainSec)} 秒 — 衝破 ${Math.round(base * 1.2)} RPM！`
+        ? `🔥 衝刺 ${Math.ceil(this.rehitRemainSec)} 秒 · ${Math.round(base * 1.2)}+`
         : nextGateDist < GATE_CUE_M
-        ? `🎯 前方 ${Math.round(nextGateDist)}m【踏頻節奏門】！保持 ${Math.round(activeBand[0] * base)}–${Math.round(activeBand[1] * base)} RPM 穿門！`
+        ? `🎯 踏頻門 ${Math.round(nextGateDist)}m`
         : cue.text,
       isTelegraph: this.rehitActive || nextGateDist < 90 || cue.isTelegraph,
       rank: this.rank,
       totalRacers: this.rivals.length + 1,
       score: Math.round(this.score),
-      nitroRatio: this.nitroTimer > 0 ? this.nitroTimer / 6.0 : this.nitroGauge,
+      nitroRatio: this.nitroTimer > 0 ? this.nitroTimer / NITRO_SEC : this.nitroGauge,
+      nitroPromptRpm: nitroPromptRpm(this),
       nitroActive: this.nitroTimer > 0 || this.boostTimer > 0,
       drafting: this.drafting,
       nearestAheadM,

@@ -105,7 +105,7 @@ test('an obstacle fail with a shield keeps FEVER and the combo; without one it c
     assert.equal(game.feverTier, shielded ? 3 : 2, `shielded=${shielded}`);
     assert.equal(game.combo, shielded ? 5 : 0, `shielded=${shielded}`);
     assert.equal(game.parkourFails, 1, 'the fail still counts and rewinds');
-    assert.equal(toasts.some((m) => m.includes('撞上路障')), !shielded, 'one toast, the one that says what happened');
+    assert.equal(toasts.some((m) => m.includes('再衝一次')), !shielded, 'one toast, the one that says what happened');
   }
 });
 
@@ -139,9 +139,9 @@ test('final stretch: once, at 70 % of the race; not before', async () => {
   const len = game.course.totalLength * game.currentStage.laps;
   game.totalDistanceM = len * 0.5;
   stepFinalStretch(game);
-  assert.equal(toasts.filter((m) => m.includes('最後衝刺')).length, 0);
+  assert.equal(toasts.filter((m) => m.includes('最後')).length, 0);
   game.totalDistanceM = len * 0.75;
   stepFinalStretch(game);
   stepFinalStretch(game);
-  assert.equal(toasts.filter((m) => m.includes('最後衝刺')).length, 1);
+  assert.equal(toasts.filter((m) => m.includes('最後')).length, 1);
 });

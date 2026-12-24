@@ -2,7 +2,7 @@
  * Runs the power-ups (power-ups.js) inside the race: timers, score doubling, the shield on
  * an obstacle fail, and the HUD/renderer view. race-game.js only calls in.
  */
-import { PowerUps, doubleScoreStep, POWER_UPS } from './power-ups.js';
+import { PowerUps, doubleScoreStep } from './power-ups.js';
 import { playFeedback } from './feedback-catalog.js';
 
 export function startPowerUps(game) {
@@ -16,9 +16,9 @@ export function stepPowerUps(game, dt) {
   if (!game.powerUps) return;
   game.score = doubleScoreStep(game.score, game._scoreMark, game.powerUps.has('double'));
   game._scoreMark = game.score;
-  for (const kind of game.powerUps.step(dt)) {
+  // The HUD chip shows which power ran out.
+  for (let i = game.powerUps.step(dt).length; i > 0; i--) {
     playFeedback(game, 'power_end');
-    game.ui.showToast(`${POWER_UPS[kind].icon} ${POWER_UPS[kind].label}結束`);
   }
 }
 
@@ -28,8 +28,7 @@ export function stepPowerUps(game, dt) {
  */
 export function absorbFailWithShield(game) {
   if (!game.powerUps?.consume('shield')) return false;
-  playFeedback(game, 'shield_block');
-  game.ui.showToast('🛡️ 速度不夠被彈回，護盾保住了 FEVER 和連擊！⏪ 倒帶再衝一次');
+  playFeedback(game, 'shield_block', '🛡️ 護盾擋下！');
   return true;
 }
 
