@@ -49,7 +49,7 @@ const STAGE_DESIGNS = [
     hemiSky: 0xdff2ff,
     hemiGround: 0x3b5936,
     exposure: 1.05,
-    bloomStrength: 0.28,
+    bloomStrength: 0.2,
     isNight: false,
     sceneryStyle: 'alpine',
     mechanics: {
@@ -102,8 +102,8 @@ const STAGE_DESIGNS = [
     sunPos: [90, 68, -40],
     hemiSky: 0xffe4c4,
     hemiGround: 0x6b3a24,
-    exposure: 1.08,
-    bloomStrength: 0.34,
+    exposure: 1.0,
+    bloomStrength: 0.22,
     isNight: false,
     sceneryStyle: 'canyon',
     mechanics: {
@@ -149,15 +149,19 @@ const STAGE_DESIGNS = [
     groundTex: 'snow',
     roadRoughness: 0.42, // Cold icy sheen reflecting the winter HDRI!
     roadMetalness: 0.22,
-    fogColor: 0xd0e6f7,
-    fogDensity: 0.0024,
+    fogColor: 0xb4cee4,
+    fogDensity: 0.0017,
     sunColor: 0xeaf6ff,
     sunIntensity: 2.15,
     sunPos: [-60, 75, 55],
     hemiSky: 0xe8f6ff,
     hemiGround: 0x738fa3,
-    exposure: 1.02,
-    bloomStrength: 0.36,
+    // Snow under a bright sky: kept below white, or the slopes, the road and the car wash out.
+    exposure: 0.74,
+    bloomStrength: 0.16,
+    bloomThreshold: 0.96,
+    hemiIntensity: 0.6,
+    envIntensity: 0.7,
     isNight: false,
     sceneryStyle: 'glacier',
     mechanics: {
@@ -211,7 +215,7 @@ const STAGE_DESIGNS = [
     // Night readability: only true light sources (neon, lamps, HDRI highlights) may bloom.
     // A low threshold or strong bloom turns the whole frame milky white on phone screens.
     exposure: 0.95,
-    bloomStrength: 0.4,
+    bloomStrength: 0.26,
     bloomThreshold: 0.95,
     hemiIntensity: 0.55,
     envIntensity: 0.55,

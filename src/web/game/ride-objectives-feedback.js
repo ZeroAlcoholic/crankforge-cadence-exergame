@@ -28,13 +28,9 @@ export function startObjectives(game) {
   game.objectivesAllClear = false;
 }
 
-/** What the rider is up against this ride, shown once at the start. */
+/** This ride's goals, shown once at the start. */
 export function briefing(game) {
-  const g = game.ghost;
-  return {
-    ghost: g ? { label: g.label, sec: g.playback.endSec } : null,
-    goals: (game.objectives || []).map((o) => o.label),
-  };
+  return { goals: (game.objectives || []).map((o) => o.label) };
 }
 
 export function objectiveFacts(game, finished) {

@@ -1,12 +1,11 @@
 /**
  * CRANKFORGE: Grand Tour 3D — Photorealistic Real-Asset Renderer v5.0.
  *
- * ZERO crude hand-drawn procedural scenery:
  *  - 100% Real 2K Poly Haven HDRI skies & PBR environment reflections per stage
  *  - 100% Real Poly Haven PBR textures (Asphalt, Grass, Red Canyon Rock, Snow, Urban Cobblestone)
  *  - High-detail realistic Ferrari 458 .glb (Draco-compressed) with clearcoat paint & spinning wheels
- *  - Real 3D .glb stage props: Alpine trees/tents, Canyon cliffs/boulders, Glacier snow pines,
- *    Neon City skyscrapers, real curved streetlights, highway signs, grandstands & start arches
+ *  - Trees, rocks, mesas, towers and the horizon built in code with one material per stage
+ *    (stage-props.js, stage-planting.js, far-ridges.js); .glb streetlights, signs, stands and arches
  *  - Three.js EffectComposer + UnrealBloomPass + OutputPass cinematic post-processing
  *  - Dynamic hot-swappable stage loader (`loadStage(course)`) for multi-stage career & league play!
  */
@@ -29,6 +28,10 @@ import { GhostCar, GHOST_LANE } from './ghost-car.js';
 import { castsCarShadow } from './car-parts.js';
 import { StageScopedCache } from './stage-scoped-cache.js';
 import { mergeStaticScenery } from './scenery-merge.js';
+import { StageProps } from './stage-props.js';
+import { plantScenery } from './stage-planting.js';
+import { buildFarRidges } from './far-ridges.js';
+import { groundTone, edgeTone } from './ground-tones.js';
 import { warmUpShaders } from './shader-warmup.js';
 import {
   createReachProfile, terrainRow, terrainHeightAt, groundRowCount, groundRowPoints, groundRowIndices,
@@ -51,6 +54,7 @@ export class RoadWorldRenderer {
     this.rgbeLoader = new RGBELoader();
 
     this.models = {};
+    this.stageProps = new StageProps();
     this.hdriCache = new StageScopedCache((e) => {
       e.background.dispose();
       e.envTarget.dispose();
@@ -226,9 +230,7 @@ export class RoadWorldRenderer {
     const names = [
       'hero_supercar.glb',
       'racer_player.glb', 'racer_rival1.glb', 'racer_rival2.glb', 'racer_boss.glb',
-      'tree_pine.glb', 'tree_snow.glb', 'tree_oak.glb', 'tree_autumn.glb',
-      'rock_large.glb', 'cliff_block.glb', 'cliff_large.glb', 'bush.glb', 'bridge.glb', 'tent_camp.glb',
-      'building_a.glb', 'building_b.glb', 'building_c.glb', 'building_d.glb',
+      'rock_large.glb', 'bridge.glb', 'tent_camp.glb',
       'streetlight.glb', 'sign_arrow.glb',
       'arch_start.glb', 'barrier_red.glb', 'grandstand.glb', 'flag_checkered.glb', 'pit_tent.glb',
     ];
@@ -297,6 +299,8 @@ export class RoadWorldRenderer {
     onProgress?.(`建構【${cfg.name}】3D 賽道與真實場景模型...`);
     this._buildStageRoadAndTerrain(cfg);
     this._populateStageScenery(cfg);
+    this.farRidges = buildFarRidges(cfg.sceneryStyle);
+    this.worldGroup.add(this.farRidges);
   }
 
   /** Ground cross-section at road frame f, cut back where it would reach over other road. */
@@ -330,7 +334,7 @@ export class RoadWorldRenderer {
     const linePos = [], lineUv = [], lineIdx = [];
     const edgePos = [], edgeIdx = [];
     const curbPos = [], curbUv = [], curbIdx = [];
-    const groundPos = [], groundUv = [], groundIdx = [];
+    const groundPos = [], groundUv = [], groundIdx = [], groundCol = [], edgeCol = [];
 
     for (let i = 0; i <= SEGMENTS; i++) {
       const s = (i / SEGMENTS) * totalLen;
@@ -362,6 +366,9 @@ export class RoadWorldRenderer {
         eR1.x, eR1.y + 0.085, eR1.z
       );
 
+      const tone = edgeTone(cfg, s);
+      for (let k = 0; k < 4; k++) edgeCol.push(...tone);
+
       // 4. Racing Curbs
       const cOutL = f.pos.clone().addScaledVector(f.right, -(ROAD_HALF_WIDTH + CURB_WIDTH));
       const cOutR = f.pos.clone().addScaledVector(f.right, ROAD_HALF_WIDTH + CURB_WIDTH);
@@ -379,6 +386,7 @@ export class RoadWorldRenderer {
       for (const gp of groundRowPoints(f, row)) {
         groundPos.push(gp.x, gp.y, gp.z);
         groundUv.push(gp.lateral / 12, s / 12);
+        groundCol.push(...groundTone(cfg.sceneryStyle, s, totalLen, gp.lateral, gp.y - f.pos.y));
       }
 
       if (i < SEGMENTS) {
@@ -450,10 +458,11 @@ export class RoadWorldRenderer {
     // Edge Lines
     const edgeGeo = new THREE.BufferGeometry();
     edgeGeo.setAttribute('position', new THREE.Float32BufferAttribute(edgePos, 3));
+    edgeGeo.setAttribute('color', new THREE.Float32BufferAttribute(edgeCol, 3));
     edgeGeo.setIndex(edgeIdx);
     const edgeMesh = new THREE.Mesh(
       edgeGeo,
-      new THREE.MeshBasicMaterial({ color: cfg.isNight ? 0x7dd3fc : 0xf8fafc, transparent: true, opacity: 0.9 })
+      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 })
     );
     edgeMesh.userData.stageOwned = true;
     this.worldGroup.add(edgeMesh);
@@ -489,12 +498,14 @@ export class RoadWorldRenderer {
     const groundGeo = new THREE.BufferGeometry();
     groundGeo.setAttribute('position', new THREE.Float32BufferAttribute(groundPos, 3));
     groundGeo.setAttribute('uv', new THREE.Float32BufferAttribute(groundUv, 2));
+    groundGeo.setAttribute('color', new THREE.Float32BufferAttribute(groundCol, 3));
     groundGeo.setIndex(groundIdx);
     groundGeo.computeVertexNormals();
 
     const gPrefix = cfg.groundTex;
     const groundMat = new THREE.MeshStandardMaterial({
       map: this._loadTex(`${gPrefix}_diff.jpg`, 1, 1, true),
+      vertexColors: true,
       normalMap: this._loadTex(`${gPrefix}_norm.jpg`, 1, 1, false),
       roughness: gPrefix === 'snow' ? 0.72 : gPrefix === 'urban' ? 0.45 : 0.9,
       metalness: gPrefix === 'urban' ? 0.15 : 0.02,
@@ -507,7 +518,10 @@ export class RoadWorldRenderer {
 
   _placeStageProp(modelKey, pos, yaw = 0, scale = 1, castShadow = false, tintHex = null) {
     const proto = this.models[modelKey];
-    if (!proto) return null;
+    return proto ? this._addProp(proto, pos, yaw, scale, castShadow, tintHex) : null;
+  }
+
+  _addProp(proto, pos, yaw, scale, castShadow = false, tintHex = null) {
     const clone = proto.clone(true);
     clone.position.copy(pos);
     clone.rotation.y = yaw;
@@ -552,12 +566,6 @@ export class RoadWorldRenderer {
 
   _placeStageScenery(cfg) {
     const totalLen = this.course.totalLength;
-    let seed = 1337 + cfg.index * 997;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-
     const style = cfg.sceneryStyle;
 
     // 1. Real 3D Streetlights along Urban Neon stage (and Start/Finish zones of other stages)
@@ -573,91 +581,35 @@ export class RoadWorldRenderer {
       }
     }
 
-    // 2. Stage-Specific Real 3D .glb Worlds!
-    // A stretched course widens the prop spacing, so the prop count (draw calls on a phone)
-    // grows more slowly than the road length.
-    const spacing = (style === 'neon_city' ? 18 : 14) * Math.sqrt(cfg.courseStretch || 1);
-    for (let s = 12; s < totalLen - 12; s += spacing) {
-      const f = this.course.sampleAtDistance(s);
-      const roadYaw = Math.atan2(f.tangent.x, f.tangent.z);
-
-      for (const side of [-1, 1]) {
-        if (style === 'alpine') {
-          const distOut = ROAD_HALF_WIDTH + 3.8 + rand() * 16;
-          const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          const key = rand() < 0.65 ? 'tree_pine.glb' : 'tree_oak.glb';
-          const treeYaw = rand() * Math.PI * 2;
-          const treeScale = 3.8 + rand() * 2.4;
-          if (this._dropOntoTerrain(cfg, f, p, side * distOut)) this._placeStageProp(key, p, treeYaw, treeScale, distOut < 11);
-          if (rand() < 0.4) {
-            const bOut = ROAD_HALF_WIDTH + 2.1 + rand() * 2.2;
-            const bp = f.pos.clone().addScaledVector(f.right, side * bOut);
-            const bushYaw = rand() * Math.PI * 2;
-            const bushScale = 2.0 + rand() * 0.8;
-            if (this._dropOntoTerrain(cfg, f, bp, side * bOut)) this._placeStageProp('bush.glb', bp, bushYaw, bushScale);
-          }
-          if (rand() < 0.08) {
-            const tOut = ROAD_HALF_WIDTH + 7.5;
-            const tp = f.pos.clone().addScaledVector(f.right, side * tOut);
-            if (this._dropOntoTerrain(cfg, f, tp, side * tOut)) this._placeStageProp('tent_camp.glb', tp, roadYaw + Math.PI / 2, 2.8, true);
-          }
-        } else if (style === 'canyon') {
-          const distOut = ROAD_HALF_WIDTH + 3.5 + rand() * 18;
-          const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          const rPick = rand();
-          const key = rPick < 0.4 ? 'cliff_large.glb' : rPick < 0.75 ? 'cliff_block.glb' : 'rock_large.glb';
-          const rockYaw = rand() * Math.PI * 2;
-          const rockScale = 4.2 + rand() * 4.5;
-          if (this._dropOntoTerrain(cfg, f, p, side * distOut)) this._placeStageProp(key, p, rockYaw, rockScale, distOut < 12, 0xc85a32);
-          if (rand() < 0.28) {
-            const tOut = ROAD_HALF_WIDTH + 5.5 + rand() * 6;
-            const tp = f.pos.clone().addScaledVector(f.right, side * tOut);
-            const treeYaw = rand() * Math.PI * 2;
-            const treeScale = 3.2 + rand() * 1.4;
-            if (this._dropOntoTerrain(cfg, f, tp, side * tOut)) this._placeStageProp('tree_autumn.glb', tp, treeYaw, treeScale);
-          }
-          if (s % 70 < spacing && side === 1) {
-            const sp = f.pos.clone().addScaledVector(f.right, ROAD_HALF_WIDTH + 1.8);
-            this._placeStageProp('sign_arrow.glb', sp, roadYaw, 2.6);
-          }
-        } else if (style === 'glacier') {
-          const gp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 1.1));
-          if (s % 28 < spacing) {
-            this._placeStageProp('barrier_red.glb', gp, roadYaw + Math.PI / 2, 2.1);
-          }
-          const distOut = ROAD_HALF_WIDTH + 4.2 + rand() * 16;
-          const p = f.pos.clone().addScaledVector(f.right, side * distOut);
-          const onGround = this._dropOntoTerrain(cfg, f, p, side * distOut);
-          const isTree = rand() < 0.65;
-          const yaw = rand() * Math.PI * 2;
-          const scale = isTree ? 4.0 + rand() * 2.2 : 4.0 + rand() * 3.0;
-          if (onGround && isTree) {
-            this._placeStageProp('tree_snow.glb', p, yaw, scale, distOut < 11, 0xe8f4ff);
-          } else if (onGround) {
-            this._placeStageProp('rock_large.glb', p, yaw, scale, false, 0xd8ecff);
-          }
-        } else if (style === 'neon_city') {
-          // Real skyscrapers & urban grandstands lining both sides of the wet harbor circuit!
-          const gp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 1.05));
-          this._placeStageProp('barrier_red.glb', gp, roadYaw + Math.PI / 2, 2.2);
-
-          const bKeys = ['building_a.glb', 'building_b.glb', 'building_c.glb', 'building_d.glb'];
-          const bKey = bKeys[Math.floor(rand() * bKeys.length)];
-          const distOut = ROAD_HALF_WIDTH + 9.5 + rand() * 12;
-          const bp = f.pos.clone().addScaledVector(f.right, side * distOut);
-          this._placeStageProp(
-            bKey,
-            bp,
-            roadYaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2),
-            6.5 + rand() * 5.0,
-            false
-          );
-          if (s % 90 < spacing && this.models['grandstand.glb']) {
-            const sp = f.pos.clone().addScaledVector(f.right, side * (ROAD_HALF_WIDTH + 6.5));
-            this._placeStageProp('grandstand.glb', sp, roadYaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2), 2.6);
-          }
-        }
+    // 2. Trees, rocks, mesas or towers, built in code (stage-props.js, stage-planting.js)
+    plantScenery({
+      style,
+      lengthM: totalLen,
+      seed: 1337 + cfg.index * 997,
+      props: this.stageProps.get(style),
+      reach: this._roadReach,
+      put: (prop, spot) => {
+        const f = this.course.sampleAtDistance(spot.s);
+        const p = f.pos.clone().addScaledVector(f.right, spot.out);
+        if (!this._dropOntoTerrain(cfg, f, p, spot.out)) return;
+        p.y -= spot.sink || 0;
+        const yaw = spot.yaw + (spot.alongRoad ? Math.atan2(f.tangent.x, f.tangent.z) : 0);
+        const mesh = this._addProp(prop, p, yaw, spot.scale, Boolean(spot.shadow));
+        if (spot.height) mesh.scale.y = spot.height;
+      },
+    });
+    const every = (stepM, fn) => {
+      for (let s = 12; s < totalLen - 12; s += stepM) {
+        const f = this.course.sampleAtDistance(s);
+        fn(f, Math.atan2(f.tangent.x, f.tangent.z), (out) => f.pos.clone().addScaledVector(f.right, out));
       }
+    };
+    if (style === 'canyon') {
+      every(110, (f, yaw, at) => this._placeStageProp('sign_arrow.glb', at(ROAD_HALF_WIDTH + 1.8), yaw, 2.6));
+    } else if (style === 'glacier') {
+      every(42, (f, yaw, at) => [-1, 1].forEach((side) => this._placeStageProp('barrier_red.glb', at(side * (ROAD_HALF_WIDTH + 1.1)), yaw + Math.PI / 2, 2.1)));
+    } else if (style === 'neon_city') {
+      every(27, (f, yaw, at) => [-1, 1].forEach((side) => this._placeStageProp('barrier_red.glb', at(side * (ROAD_HALF_WIDTH + 1.05)), yaw + Math.PI / 2, 2.2)));
     }
 
     // 3. Landmark Start/Finish Arch + Grandstands + Pit Tents
@@ -1412,6 +1364,7 @@ export class RoadWorldRenderer {
     this._camHeightM = -this._vPos.dot(f.up) + yOff; // above the road, not above a jumping car
     this.camera.lookAt(this._currentCamLook);
     this.camera.rotateZ(this._camRoll);
+    this.farRidges?.position.copy(this.camera.position);
 
     const targetFov =
       66 + speedRatio * 20 + this.crankPulse * 1.8 + this._airCamBlend * 6 + (isNitro ? 6 : 0) + (state.drafting ? 3 : 0);

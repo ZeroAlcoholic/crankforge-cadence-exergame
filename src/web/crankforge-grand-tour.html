@@ -245,17 +245,17 @@
       min-width: 92px;
     }
     .rank-val { font-size: clamp(18px, 3vw, 26px); font-weight: 900; color: var(--gold); line-height: 1; }
-    .rank-val .fever-tier { font-size: 13px; margin-left: 6px; color: #fde68a; }
-    .rank-sub { font-size: 10px; font-weight: 700; color: var(--muted); }
-    .ghost-line { font-size: clamp(11px, 1.9vmin, 14px); font-weight: 900; margin-top: 2px; }
+    .rank-val .fever-tier { font-size: 20px; margin-left: 6px; color: #fde68a; }
+    .rank-sub { font-size: 12px; font-weight: 700; color: var(--muted); }
+    .ghost-line { font-size: clamp(14px, 3.6vmin, 20px); font-weight: 900; margin-top: 2px; }
     .ghost-line.ahead { color: #34d399; }
     .ghost-line.behind { color: #f87171; }
     #briefing {
-      position: fixed; left: 50%; top: calc(var(--safe-top, 0px) + 64px); transform: translateX(-50%);
+      position: fixed; left: 50%; top: calc(var(--safe-top, 0px) + 80px); transform: translateX(-50%);
       z-index: 30; pointer-events: none; padding: 8px 14px; border-radius: 14px;
       background: rgba(8, 12, 24, 0.62); border: 1px solid rgba(250, 204, 21, 0.45);
-      color: #f8fafc; font-weight: 900; font-size: clamp(12px, 2.2vmin, 16px); line-height: 1.5;
-      text-align: center; max-width: min(92vw, 560px); opacity: 0; transition: opacity 0.4s;
+      color: #f8fafc; font-weight: 900; font-size: clamp(14px, 3.8vmin, 24px); line-height: 1.5; white-space: nowrap;
+      text-align: center; opacity: 0; transition: opacity 0.4s;
     }
     #briefing.show { opacity: 1; }
     body.briefing-up #toast { top: 46%; }
@@ -394,7 +394,7 @@
       padding: 5px 14px;
       border-radius: 12px;
       font-weight: 800;
-      font-size: clamp(13px, 2.9vmin, 20px);
+      font-size: clamp(20px, 6vmin, 36px); /* read at a glance, from the saddle */
       opacity: 0;
       pointer-events: none;
       transition: opacity 0.2s, transform 0.2s;
@@ -1207,10 +1207,8 @@
       showToast,
       onBriefing(b) {
         const el = $('briefing');
-        const lines = [b.start];
-        if (b.ghost) lines.push(`👻 對手：${b.ghost.label}（${formatRaceTime(b.ghost.sec)}）`);
-        if (b.goals.length) lines.push(`🎯 ${b.goals.join('　')}`);
-        el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+        if (!b.goals.length) return;
+        el.textContent = b.goals.join('　');
         el.classList.add('show');
         document.body.classList.add('briefing-up');
         clearTimeout(briefingTimer);

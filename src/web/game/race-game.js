@@ -449,7 +449,7 @@ export class GrandTourGame {
     this.audio.start();
     this.ui.onPhaseChange('playing');
     // One start panel: a separate start toast would cover the ghost and goal lines.
-    this.ui.onBriefing({ start: stg.name, ...briefing(this) });
+    this.ui.onBriefing(briefing(this));
     const idx = STAGES.findIndex((s) => s.id === this.stageId);
     this.renderer.prefetchStageAssets?.(STAGES[(idx + 1) % STAGES.length]);
   }
