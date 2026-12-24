@@ -29,6 +29,7 @@ import { playFeedback } from './feedback-catalog.js';
 import { PromptChannel, notify } from './prompt-channel.js';
 import { handleParkourEvents } from './parkour-feedback.js';
 import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, PAD_SPACING_M, RING_GAIN, NITRO_SEC } from './earned-boosts.js';
+import { startFever, stepFever, raiseFever } from './fever-economy.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
 import { startPowerUps, stepPowerUps, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
@@ -46,7 +47,7 @@ const AUTO_PAUSE_IDLE_SEC = 6.0;
 const SLINGSHOT_CHARGE_SEC = 3.0;
 // Rivals ride the same effort curve, slightly below 1 so a rider at their own baseline
 // can reel in the field with clean hazard runs.
-const RIVAL_PACE = 0.95;
+const RIVAL_PACE = 0.91;
 
 export class GrandTourGame {
   constructor(ui) {
@@ -385,10 +386,8 @@ export class GrandTourGame {
     this.lastSegId = '';
     this.komAwardedLap = 0;
 
-    this.feverTier = 1;
-    this.feverCharge = 0;
+    startFever(this);
     this.inTargetBand = false;
-    this.outOfBandSec = 0;
 
     this.rehitActive = false;
     this.rehitRemainSec = 0;
@@ -619,33 +618,12 @@ export class GrandTourGame {
     }
 
     // 2. GameplayMapper Target Band + Fever Economy
+    const base = this.profile.rpmBase || 74;
     const activeBand = this.rehitActive ? [1.15, 1.85] : pickupBand(this, seg.targetBand);
     const mapOut = this.mapper.step({ rpmCtrl: effectiveRpm, dt, targetBand: activeBand });
     this.inTargetBand = mapOut.inTargetBandEffective;
 
-    const progressing = this.parkour.state === 'running';
-    if (this.inTargetBand && effectiveRpm > 30 && progressing) {
-      this.outOfBandSec = 0;
-      this.feverCharge += dt * 0.16;
-      this.score += dt * 28 * this.feverTier;
-      if (this.feverCharge >= 1.0) {
-        if (this.feverTier < 4) {
-          this.feverTier++;
-          this.feverCharge = 0;
-          playFeedback(this, 'fever_up', `🔥 ${this.feverTier} 倍！`);
-        } else {
-          this.feverCharge = 1.0;
-        }
-      }
-    } else if (effectiveRpm > 10) {
-      this.outOfBandSec += dt;
-      if (this.outOfBandSec > 3.5 && this.feverTier > 1) {
-        this.feverTier--;
-        this.feverCharge = 0.25;
-        this.outOfBandSec = 0;
-        playFeedback(this, 'fever_down');
-      }
-    }
+    stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
 
     if (!this.rehitActive && effectiveRpm >= 45 && effectiveRpm <= 120) {
       this._cruiseRpmSum += effectiveRpm;
@@ -789,8 +767,7 @@ export class GrandTourGame {
           gate.triggeredLap = this.lap;
           if (this.inTargetBand) {
             this.gatesCleared++;
-            this.feverTier = Math.min(4, this.feverTier + 1);
-            this.feverCharge = 0.25;
+            raiseFever(this);
             this.score += 900 * this.feverTier;
             noteCombo(this, true);
             playFeedback(this, 'gate_perfect', '🎯 完美過門！');

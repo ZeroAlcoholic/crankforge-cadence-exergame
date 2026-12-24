@@ -56,6 +56,7 @@ export const FEEDBACK = Object.freeze({
   chase_survived: { level: 'ambient', cue: 'power_end', visual: 'chase bar closes' },
   // Rhythm and effort
   fever_up: { level: 'beat', cue: 'fever_up', haptic: 'fever_up', burst: 20 },
+  fever_peak: { level: 'peak', cue: 'fever_up', haptic: 'fever_peak', shake: 0.3, burst: 36, visual: 'FEVER bar counts the peak down' },
   fever_down: { level: 'ambient', cue: 'pickup_miss', visual: 'FEVER badge drops a tier' },
   gate_perfect: { level: 'beat', cue: 'gate_perfect', haptic: 'gate_perfect', shake: 0.4, burst: 26 },
   gate_miss: { level: 'ambient', cue: 'gate_miss', visual: 'gate stays dark' },

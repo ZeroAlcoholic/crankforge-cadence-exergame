@@ -17,7 +17,7 @@ export const MEDAL_ORDER = Object.freeze({ gold: 3, silver: 2, bronze: 1 });
  * times depend on the course, not on scoring, and keep their own course version.
  * Raise this whenever a change adds or removes points.
  */
-export const SCORING_VERSION = 2;
+export const SCORING_VERSION = 3;
 
 /** Best score that still counts now, or 0. */
 export function currentBestScore(record, version) {

@@ -4,6 +4,7 @@
  */
 import { playFeedback, feedbackForEvent } from './feedback-catalog.js';
 import { grantBoost } from './earned-boosts.js';
+import { dropFever } from './fever-economy.js';
 import { noteCombo } from './ride-events-feedback.js';
 import { absorbFailWithShield } from './power-up-feedback.js';
 
@@ -38,7 +39,7 @@ function onFail(game, ev) {
   game.parkourFails++;
   if (absorbFailWithShield(game)) return; // it said what was kept
   noteCombo(game, false);
-  game.feverTier = Math.max(1, game.feverTier - 1);
+  dropFever(game);
   playFeedback(game, 'fail', text);
 }
 
