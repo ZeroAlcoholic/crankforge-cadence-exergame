@@ -31,6 +31,16 @@ export function recoveryDriveRpm(rpm, rpmBase) {
   return rpm >= SPINNING_RPM ? rpmBase * REST_DRIVE_EFFORT : rpm;
 }
 
+/** On a recovery stretch now. A fast sprint can reach the stretch after it: the rest starts when the sprint is over. */
+export function isResting(game, segment) {
+  return Boolean(segment.recovery) && !game.rehitActive;
+}
+
+/** Cadence the car is driven at this frame. */
+export function driveRpm(game, rpm, rpmBase) {
+  return game.recovery ? recoveryDriveRpm(rpm, rpmBase) : rpm;
+}
+
 /** Gate positions as the race loop keeps them. */
 export function planGates(stage) {
   return stage.gatesM.map((distanceM, i) => ({ id: i + 1, distanceM, triggeredLap: 0 }));
@@ -41,4 +51,10 @@ export function spacedOffRecovery(stage, fromM, toM, stepM) {
   const out = [];
   for (let s = fromM; s < toM; s += stepM) if (!inRecovery(stage, s)) out.push(s);
   return out;
+}
+
+const RING_SPACING_M = 88;
+
+export function planRings(stage, lapM) {
+  return spacedOffRecovery(stage, 80, lapM - 60, RING_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, collected: false }));
 }

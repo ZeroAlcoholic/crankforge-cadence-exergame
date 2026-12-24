@@ -14,6 +14,13 @@ export function cooldownDue(game) {
   return game.phase === 'finished' && !game.cooledDown && game.stageId === STAGES[STAGES.length - 1].id;
 }
 
+/** Continue pressed or pedalled: true when that led into the cool-down instead of a stage. */
+export function enterCooldownIfDue(game) {
+  if (!cooldownDue(game)) return false;
+  startCooldown(game);
+  return true;
+}
+
 /** What the summary's main button leads to. */
 export function nextStepLabel(game) {
   if (cooldownDue(game)) return '🍃 收操 1 分鐘';

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { MILESTONES, perksFor, milestonesPassed, ownedPaints, nextMilestone } from '../src/web/game/milestones.js';
 import { MILESTONE_PAINTS, PAINTS, paintById, nextPaint, mergeCollection } from '../src/web/game/collectibles.js';
 import { ExhaustFlames } from '../src/web/render/exhaust-flames.js';
+import { choosePaint, refreshTitle } from '../src/web/game/title-garage.js';
 import { dayKey, addRideDay, weekDots } from '../src/web/game/ride-week.js';
 import { CrankforgeStore } from '../src/web/storage/store.js';
 import { startPowerUps } from '../src/web/game/power-up-feedback.js';
@@ -45,9 +46,9 @@ test('choosing a paint keeps it; one that is not unlocked is refused', async () 
   const { game } = makeHeadlessGame(STAGES[0], 74);
   let saved = null;
   game.store = { getProfile: async () => ({ rpmBase: 90 }), saveProfile: async (p) => { saved = p; } };
-  await assert.rejects(game.choosePaint('master'), /not unlocked/);
+  await assert.rejects(choosePaint(game, 'master'), /not unlocked/);
   game.profile.totalKm = 5;
-  await game.choosePaint('coast');
+  await choosePaint(game, 'coast');
   assert.deepEqual(saved, { rpmBase: 90, carPaint: 'coast' }, 'the stored baseline is not overwritten');
 });
 
@@ -88,7 +89,7 @@ test('leaving a ride puts the owned paint back on the car; the title is redrawn 
   game.renderer = { setCarPaint: (c) => worn.push(c) };
   let drawn = 0;
   game.ui = { onStagesReady: () => { drawn += 1; }, onPhaseChange() {} };
-  game.refreshTitle();
+  refreshTitle(game);
   assert.equal(drawn, 0, 'riding');
   game.returnToTitle();
   assert.equal(drawn, 1);

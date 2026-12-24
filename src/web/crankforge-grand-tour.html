@@ -792,6 +792,7 @@
     import { PAINTS, MILESTONE_PAINTS, paintById } from './game/collectibles.js';
     import { ownedPaints, perksFor, nextMilestone } from './game/milestones.js';
     import { weekDots } from './game/ride-week.js';
+    import { choosePaint } from './game/title-garage.js';
     import { medalTable, medalInfo } from './game/medal-pace.js';
     import { courseVersion, currentBestScore } from './game/stage-records.js';
     import { CHASE_GIVEUP_GAP_M, CHASE_START_GAP_M } from './game/ride-events.js';
@@ -952,7 +953,7 @@
           b.style.background = `#${p.color.toString(16).padStart(6, '0')}`;
           b.setAttribute('aria-label', `塗裝 ${p.name}`);
           b.addEventListener('click', async () => {
-            await game.choosePaint(p.id);
+            await choosePaint(game, p.id);
             row.querySelectorAll('.paint-dot').forEach((x) => x.classList.toggle('worn', x === b));
           });
           row.appendChild(b);

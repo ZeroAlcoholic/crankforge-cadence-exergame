@@ -19,7 +19,8 @@ export function stepPowerUps(game, dt) {
   game.score = doubleScoreStep(game.score, game._scoreMark, game.powerUps.has('double'));
   game._scoreMark = game.score;
   // The HUD chip shows which power ran out.
-  for (let i = game.powerUps.step(dt).length; i > 0; i--) {
+  // A power is not used up while the course asks for rest.
+  for (let i = game.powerUps.step(game.recovery ? 0 : dt).length; i > 0; i--) {
     playFeedback(game, 'power_end');
   }
 }

@@ -23,17 +23,17 @@ import { ParkourEngine } from './parkour-physics.js';
 import { HapticFeedback } from './haptic-feedback.js';
 import { RideSession } from './ride-session.js';
 import { startRideEvents, stepRideEvents, noteCombo, rideEventsHud, pickupBand, chaseView } from './ride-events-feedback.js';
-import { planGates, spacedOffRecovery, recoveryDriveRpm } from './course-plan.js';
+import { planGates, planRings, isResting, driveRpm } from './course-plan.js';
 import { startRivals, stepRivals } from './rivals.js';
 import { startFatigueAssist, stepFatigueAssist } from './fatigue-assist.js';
-import { cooldownDue, startCooldown, stepCooldown, finishCooldown, linkState } from './cooldown.js';
+import { enterCooldownIfDue, stepCooldown, finishCooldown, linkState } from './cooldown.js';
 import { WarmupCalibration } from './warmup-calibration.js';
 import { startKickers, stepKickers } from './kicker-feedback.js';
 import { playFeedback } from './feedback-catalog.js';
 import { PromptChannel, notify } from './prompt-channel.js';
 import { handleParkourEvents } from './parkour-feedback.js';
-import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, PAD_SPACING_M, RING_GAIN, NITRO_SEC } from './earned-boosts.js';
-import { startFever, stepFever, raiseFever, restFever, MAX_TIER } from './fever-economy.js';
+import { startBoosts, stepNitro, stepBoostPads, grantBoost, nitroPromptRpm, nitroRatio, planBoostPads, RING_GAIN } from './earned-boosts.js';
+import { startFever, stepFever, raiseFever, isPushing } from './fever-economy.js';
 import { boostMultiplier, speedOnArrival } from './boost-speed.js';
 import { startPowerUps, stepPowerUps, powerUpsHud, powerUpsView } from './power-up-feedback.js';
 import { startScoreRecord, stepScoreRecord, scoreRecordHud } from './score-record-feedback.js';
@@ -45,12 +45,11 @@ import { FramePacer } from './frame-pacer.js';
 import { createStandby, stepStandby, noteActivity, isPageVisible, onPageHidden, onPageVisible } from './standby-control.js';
 import { RoadWorldRenderer } from '../render/road-renderer.js';
 import { CrankforgeStore } from '../storage/store.js';
-import { nextMilestone, milestonesPassed, ownedPaints, perksFor } from './milestones.js';
-import { paintById } from './collectibles.js';
+import { unlockSummary } from './milestones.js';
+import { applyLook, refreshTitle } from './title-garage.js';
 
 const WORLD_SPEED_SCALE = 1.9;
 const AUTO_PAUSE_IDLE_SEC = 6.0;
-const RING_SPACING_M = 88;
 
 export class GrandTourGame {
   constructor(ui) {
@@ -177,10 +176,9 @@ export class GrandTourGame {
     this.parkourFails = 0;
 
     const len = this.course.totalLength;
-    const stage = this.currentStage;
-    this.boostPads = spacedOffRecovery(stage, 150, len - 100, PAD_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, cooldown: 0 }));
-    this.energyRings = spacedOffRecovery(stage, 80, len - 60, RING_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, collected: false }));
-    this.cadenceGates = planGates(stage);
+    this.boostPads = planBoostPads(this.currentStage, len);
+    this.energyRings = planRings(this.currentStage, len);
+    this.cadenceGates = planGates(this.currentStage);
     this.parkour = new ParkourEngine(this.currentStage.parkourHazards || [], {
       baseWorldSpeedMs: CRUISE_WORLD_SPEED,
     });
@@ -193,7 +191,7 @@ export class GrandTourGame {
 
     await this.renderer.init(this.course, (msg) => this.ui.onLoadingText(msg));
     this.renderer.syncTrackEntities(this.boostPads, this.energyRings, this.cadenceGates, this.parkour.hazards);
-    this._applyLook();
+    applyLook(this);
     this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
 
     this.phase = 'title';
@@ -224,10 +222,7 @@ export class GrandTourGame {
 
   async advanceToNextStageAndPlay() {
     if (this._switchingStage) return; // a switch is already under way
-    if (cooldownDue(this)) {
-      startCooldown(this);
-      return;
-    }
+    if (enterCooldownIfDue(this)) return;
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
     const nextStage = STAGES[(curIdx + 1) % STAGES.length];
     this.session.cancelAutoContinue();
@@ -246,21 +241,6 @@ export class GrandTourGame {
     }
     if (nav !== this._navGen || this.phase !== 'finished') return;
     this._startRace();
-  }
-
-  /** Car paint and flame colour as the profile has them. */
-  _applyLook() {
-    this.renderer.setCarPaint?.(paintById(this.profile.carPaint).color);
-    this.renderer.setFlamePalette?.(perksFor(this.profile.totalKm || 0).flame);
-  }
-
-  /** Title screen: put a paint the rider owns on the car and keep it. */
-  async choosePaint(id) {
-    if (!ownedPaints(this.profile).some((p) => p.id === id)) throw new Error(`choosePaint: "${id}" is not unlocked`);
-    this.profile = { ...this.profile, carPaint: id };
-    this._applyLook();
-    // The stored profile, not this one: this one may carry the session's locked baseline.
-    await this.store.saveProfile({ ...(await this.store.getProfile()), carPaint: id });
   }
 
   toggleBloom() {
@@ -469,7 +449,7 @@ export class GrandTourGame {
   onVisibilityChange(visible) {
     if (visible) {
       onPageVisible(this);
-      this.refreshTitle(); // it may be another day
+      refreshTitle(this); // it may be another day
     } else onPageHidden(this);
   }
 
@@ -483,15 +463,8 @@ export class GrandTourGame {
     if (this.adapter.mode === 'keyboard' || this.adapter.mode === 'replay') {
       this.adapter.stop();
     }
-    this.refreshTitle();
+    refreshTitle(this);
     this.ui.onPhaseChange('title');
-  }
-
-  /** Redraw what the title shows of the profile and of today (nothing in other phases). */
-  refreshTitle() {
-    if (this.phase !== 'title') return;
-    this._applyLook(); // a paint picked up on a ride that was left does not stay on
-    this.ui.onStagesReady?.(STAGES, this.stageId, this.profile);
   }
 
   async saveRideFeedback(patch) {
@@ -603,8 +576,7 @@ export class GrandTourGame {
     const roadFrame = this.course.sampleAtDistance(lapDistM);
     const seg = roadFrame.segment;
 
-    // A fast sprint can reach the stretch after it: the rest starts when the sprint is over.
-    this.recovery = Boolean(seg.recovery) && !this.rehitActive;
+    this.recovery = isResting(this, seg);
     if (!this.recovery && seg.id !== this.lastSegId) {
       const prevId = this.lastSegId;
       this.lastSegId = seg.id;
@@ -638,8 +610,7 @@ export class GrandTourGame {
     const mapOut = this.mapper.step({ rpmCtrl: effectiveRpm, dt, targetBand: activeBand });
     this.inTargetBand = mapOut.inTargetBandEffective;
 
-    if (this.recovery) restFever(this);
-    else stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
+    stepFever(this, { dt, rpm: effectiveRpm, effortU: effectiveRpm / base, running: this.parkour.state === 'running' });
 
     // Easing off where the course asks for it must not lower the stored baseline.
     if (!this.rehitActive && !this.recovery && effectiveRpm >= 45 && effectiveRpm <= 120) {
@@ -658,7 +629,7 @@ export class GrandTourGame {
     // Effort speed keeps integrating while failing/rewinding, so after a rewind the rider is
     // instantly back at the speed their current cadence earns (no slow re-acceleration).
     const phys = this.effort.step({
-      rpm: this.recovery ? recoveryDriveRpm(effectiveRpm, base) : effectiveRpm,
+      rpm: driveRpm(this, effectiveRpm, base),
       rpmBase: base,
       grade: roadFrame.grade,
       drafting: this.drafting,
@@ -764,7 +735,7 @@ export class GrandTourGame {
       steadiness: snap.steadiness,
       fever: this.feverTier >= 3 || this.nitroTimer > 0 || this.rehitActive,
       oasis: this.recovery,
-      push: this.rehitActive || this.nitroTimer > 0 || this.feverTier === MAX_TIER,
+      push: isPushing(this),
       dt,
     });
 
@@ -779,7 +750,7 @@ export class GrandTourGame {
     }
 
     this.prompts.step(dt);
-    stepPowerUps(this, this.recovery ? 0 : dt); // a power is not used up while resting
+    stepPowerUps(this, dt);
     stepScoreRecord(this);
     stepFinalStretch(this);
     const completedLaps = Math.floor(this.totalDistanceM / this.course.totalLength);
@@ -859,7 +830,7 @@ export class GrandTourGame {
       // The rider left (home / restart) while the ride was being saved: keep the stored
       // result, but do not restore this session's baseline or arm its auto-continue.
       this.profile = { ...saved.profile };
-      this.refreshTitle();
+      refreshTitle(this);
       return;
     }
     this.profile = { ...saved.profile, rpmBase: sessionBase };
@@ -871,9 +842,8 @@ export class GrandTourGame {
       console.error('[records] leaderboard unavailable:', err);
     }
     if (navAtFinish !== this._navGen) return; // left during the leaderboard read
-    const totalKm = this.profile.totalKm;
-    const unlock = { ...nextMilestone(totalKm), earned: milestonesPassed(kmBefore, totalKm).map((m) => m.title) };
-    this._applyLook();
+    const unlock = unlockSummary(kmBefore, this.profile.totalKm);
+    applyLook(this);
 
     const curIdx = STAGES.findIndex((s) => s.id === this.stageId);
     const nextStage = STAGES[(curIdx + 1) % STAGES.length];
@@ -1055,7 +1025,7 @@ export class GrandTourGame {
       rank: this.rank,
       totalRacers: this.rivals.length + 1,
       score: Math.round(this.score),
-      nitroRatio: this.nitroTimer > 0 ? this.nitroTimer / NITRO_SEC : this.nitroGauge,
+      nitroRatio: nitroRatio(this),
       nitroPromptRpm: nitroPromptRpm(this),
       nitroActive: this.nitroTimer > 0 || this.boostTimer > 0,
       drafting: this.drafting,

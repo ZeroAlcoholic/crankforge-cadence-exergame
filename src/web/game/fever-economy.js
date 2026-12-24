@@ -34,6 +34,11 @@ export function raiseFever(game) {
   return true;
 }
 
+/** The ride is at a high point: sprint, nitro or the 4x peak. The music speeds up for it. */
+export function isPushing(game) {
+  return game.rehitActive || game.nitroTimer > 0 || game.feverTier === MAX_TIER;
+}
+
 export function dropFever(game) {
   game.feverTier = Math.max(1, game.feverTier - 1);
   game.feverCharge = 0;
@@ -50,6 +55,10 @@ export function restFever(game) {
  *   running: false while a fail or rewind plays; nothing fills then
  */
 export function stepFever(game, { dt, rpm, effortU, running }) {
+  if (game.recovery) {
+    restFever(game);
+    return;
+  }
   if (game.feverTier === MAX_TIER) {
     game.feverCharge = Math.max(0, game.feverCharge - dt / PEAK_SEC);
     if (game.feverCharge === 0) {

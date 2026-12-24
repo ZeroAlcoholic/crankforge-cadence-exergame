@@ -8,6 +8,7 @@
  * Efforts are cadence / baseline, eased for a tired rider like every item goal (fatigue-assist.js).
  */
 import { playFeedback } from './feedback-catalog.js';
+import { spacedOffRecovery } from './course-plan.js';
 
 export const PAD_SPACING_M = 410;
 export const PAD_EFFORT = 1.1;
@@ -29,6 +30,15 @@ export function startBoosts(game) {
   game.boostTimer = 0;
   game._padHinted = false;
   game._nitroAnnounced = false;
+}
+
+export function planBoostPads(stage, lapM) {
+  return spacedOffRecovery(stage, 150, lapM - 100, PAD_SPACING_M).map((distanceM) => ({ distanceM, laneOffset: 0, cooldown: 0 }));
+}
+
+/** HUD bar: what is left of a running nitro, or how full the gauge is. */
+export function nitroRatio(game) {
+  return game.nitroTimer > 0 ? game.nitroTimer / NITRO_SEC : game.nitroGauge;
 }
 
 /** The longest of what is running and what is granted: boosts do not add up. */

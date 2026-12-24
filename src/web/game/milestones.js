@@ -34,6 +34,11 @@ export function milestonesPassed(beforeKm, afterKm) {
   return MILESTONES.filter((m) => beforeKm < m.km && afterKm >= m.km);
 }
 
+/** Summary screen: the next milestone, and the titles this ride earned. */
+export function unlockSummary(beforeKm, afterKm) {
+  return { ...nextMilestone(afterKm), earned: milestonesPassed(beforeKm, afterKm).map((m) => m.title) };
+}
+
 /** Paints the rider may choose: found ones first, then the milestone ones. */
 export function ownedPaints(profile) {
   const found = new Set([DEFAULT_PAINT, ...(profile.paintsUnlocked || [])]);
